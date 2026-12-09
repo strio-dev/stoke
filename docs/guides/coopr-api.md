@@ -27,18 +27,18 @@ A cache miss for one of these CI prerequisites fails the run instead of
 re-executing the prerequisite.
 
 Select a Coopr executable that matches the SDK revision used to build Stoke.
-This checkout selects `8a9a12c29263965309b10943faf417197b39698f` in `go.mod`.
+This checkout selects `488122defee3314d0cf437385f5e29d2636346e1` in `go.mod`.
 For development and qualification, build it with Nix and select its absolute
 executable path.
 
 ```sh
 nix build --no-update-lock-file \
-  github:strio-dev/coopr/8a9a12c29263965309b10943faf417197b39698f#coopr \
+  github:strio-dev/coopr/488122defee3314d0cf437385f5e29d2636346e1#coopr \
   --out-link result-coopr
 export STOKE_COOPR_BINARY="$PWD/result-coopr/bin/coopr"
 ```
 
-This pinned Coopr package builds with Go `1.27.3`. Before production use,
+This pinned Coopr package builds with Go `1.27.5`. Before production use,
 qualify a compatible Coopr distribution built with a patched, supported Go
 toolchain. The Go `1.27` series requires `1.27.4` or later to include the fix
 for [GO-2026-6859](https://pkg.go.dev/vuln/GO-2026-6859).

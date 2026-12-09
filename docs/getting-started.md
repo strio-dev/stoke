@@ -22,7 +22,7 @@ this checkout's SDK.
 
 ```sh
 nix build --no-update-lock-file \
-  github:strio-dev/coopr/8a9a12c29263965309b10943faf417197b39698f#coopr \
+  github:strio-dev/coopr/488122defee3314d0cf437385f5e29d2636346e1#coopr \
   --out-link result-coopr
 export STOKE_COOPR_BINARY="$PWD/result-coopr/bin/coopr"
 ```
