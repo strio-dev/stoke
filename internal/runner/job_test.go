@@ -633,3 +633,47 @@ tasks:
 		})
 	}
 }
+
+func TestCIRestoreFailureClassificationPreservesErrorsAndGates(t *testing.T) {
+	w := fixture(t, "version: 1\ntasks:\n  base: {image: scratch}\n  selected: {from: base, cache: false}\n")
+	for _, tc := range []struct {
+		name     string
+		cause    error
+		selected bool
+		restore  bool
+	}{
+		{"restore-failure", errors.New("required cache result unavailable"), false, true},
+		{"selected-failure", errors.New("selected execution failed"), true, false},
+		{"canceled", context.Canceled, false, false},
+		{"deadline", context.DeadlineExceeded, false, false},
+		{"cleanup", coopr.ErrCleanupFailed, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var calls []string
+			report, err := runCI(t.Context(), w, CIRequest{Targets: []string{"selected"}, Execute: []string{"selected"}}, testOptions(t), fakeEngine{execute: func(_ context.Context, p coopr.Program, _ coopr.Options) (coopr.Result, error) {
+				name := string(p.Output)
+				calls = append(calls, name)
+				if name == "base" && tc.selected {
+					return coopr.Result{ImageID: "base", Platform: "linux/amd64"}, nil
+				}
+				return coopr.Result{}, tc.cause
+			}})
+			var restoreErr *CIRestoreError
+			if !errors.Is(err, tc.cause) || errors.As(err, &restoreErr) != tc.restore {
+				t.Fatalf("failure classification: err=%v restore=%+v", err, restoreErr)
+			}
+			if tc.restore && restoreErr.Producer != "base" {
+				t.Fatalf("wrong failed producer: %+v", restoreErr)
+			}
+			failed := 0
+			if tc.selected {
+				failed = 1
+			} else if !slices.Equal(calls, []string{"base"}) || report.Tasks[1].Status != "skipped" {
+				t.Fatalf("failed restore admitted consumer: calls=%v tasks=%+v", calls, report.Tasks)
+			}
+			if report.Tasks[failed].Error != tc.cause.Error() || err.Error() != "task "+report.Tasks[failed].Name+": "+tc.cause.Error() {
+				t.Fatalf("error text changed: err=%v tasks=%+v", err, report.Tasks)
+			}
+		})
+	}
+}

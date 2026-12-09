@@ -18,6 +18,16 @@ type CIRequest struct {
 	Execute []string
 }
 
+// CIRestoreError identifies a failed cache-only producer restoration without
+// changing the engine's diagnostic or the machine-readable report.
+type CIRestoreError struct {
+	Producer string
+	Err      error
+}
+
+func (e *CIRestoreError) Error() string { return e.Err.Error() }
+func (e *CIRestoreError) Unwrap() error { return e.Err }
+
 // SelectCI resolves explicitly selected tasks and concrete matrix variants
 // without selecting their predecessors for execution.
 func SelectCI(w *workflow.Workflow, selectors []string) (CIRequest, error) {

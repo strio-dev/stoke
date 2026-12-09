@@ -48,11 +48,6 @@ func (c *Client) Build(ctx context.Context, b cooprwire.Build, component bool, o
 	return c.invoke(ctx, cooprwire.Request{Kind: kind, Build: &b, Options: options(o)}, o)
 }
 
-// LoadComponent imports a verified component graph into the caller-selected store.
-func (c *Client) LoadComponent(ctx context.Context, load cooprwire.ComponentLoad, o Options) (Result, error) {
-	return c.invoke(ctx, cooprwire.Request{Kind: "component-load", ComponentLoad: &load}, o)
-}
-
 func (c *Client) Publish(ctx context.Context, p cooprwire.Publish, o Options) (Result, error) {
 	return c.invoke(ctx, cooprwire.Request{Kind: "publish", Publish: &p, Options: options(o)}, o)
 }

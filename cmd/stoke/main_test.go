@@ -165,7 +165,7 @@ func TestLocalWorkflowCLI(t *testing.T) {
 	if code := run([]string{"plan", "-f", path, "artifact"}, &out, &errOut); code != 0 {
 		t.Fatalf("plan code %d: %s", code, &errOut)
 	}
-	if got := out.String(); got != "needs: explicit success gates; data-from: consumed outputs (must also succeed)\nbuild\tcache=true\tneeds=\tdata-from=\ntest\tcache=false\tneeds=\tdata-from=build\nartifact\tcache=true\tneeds=test\tdata-from=build\n" {
+	if got := out.String(); !strings.HasSuffix(got, "needs: explicit success gates; data-from: consumed outputs (must also succeed)\nbuild\tcache=true\tneeds=\tdata-from=\ntest\tcache=false\tneeds=\tdata-from=build\nartifact\tcache=true\tneeds=test\tdata-from=build\n") {
 		t.Fatalf("wrong task order/cache policy: %q", got)
 	}
 	out.Reset()
@@ -190,8 +190,13 @@ func TestMatrixPlanShowsConcreteJobs(t *testing.T) {
 	if code := run([]string{"plan", "-f", path, "complete"}, &out, &errOut); code != 0 {
 		t.Fatalf("plan code=%d err=%q", code, &errOut)
 	}
-	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
-	if len(lines) != 4 || !strings.Contains(lines[1], `matrix={"mode":"debug"}`) || !strings.Contains(lines[2], `matrix={"mode":"release"}`) || !strings.HasPrefix(lines[3], "complete\t") {
+	var lines []string
+	for line := range strings.SplitSeq(out.String(), "\n") {
+		if strings.Contains(line, "\tcache=") {
+			lines = append(lines, line)
+		}
+	}
+	if len(lines) != 3 || !strings.Contains(lines[0], `matrix={"mode":"debug"}`) || !strings.Contains(lines[1], `matrix={"mode":"release"}`) || !strings.HasPrefix(lines[2], "complete\t") {
 		t.Fatalf("wrong matrix plan: %s", &out)
 	}
 }

@@ -56,6 +56,9 @@ main() {
         END { if (!found) exit 1 }
     ' "$temp_dir/SHA256SUMS" > "$temp_dir/checksum" || fail "Missing checksum for $asset."
     (cd "$temp_dir" && sha256sum -c checksum)
+    # New shared directories and extracted notices must remain accessible even
+    # when the caller uses a private umask. Existing prefix modes are preserved.
+    umask 022
     tar -xzf "$temp_dir/$asset" -C "$temp_dir"
     chmod -R u+w "$temp_dir"
     $sudo_cmd mkdir -p "$prefix/bin" "$prefix/share/licenses/stoke"

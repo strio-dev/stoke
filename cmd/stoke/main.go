@@ -9,9 +9,11 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -34,7 +36,7 @@ Usage: stoke <command> [options] [targets...]
 
 Commands:
   check     Validate YAML and resolve shared workflow imports
-  plan      Show selected tasks in dependency order
+  plan      Discover tasks and groups; show selected tasks in dependency order
   run       Run workflow tasks locally or inside an existing CI job
   ci        Generate workflows for existing CI and integrate with providers
   registry  Manage OCI registry authentication
@@ -44,8 +46,20 @@ Commands:
   help      Show this help
 
 Use stoke <command> --help for options, or stoke help run. Options precede targets.
+Use stoke plan to discover selectable root tasks, groups and the run default.
 Workflow defaults to stoke.yaml. Container execution requires Linux and rootless
 runtime setup. Host execution requires --allow-host and provisioned tools.`
+
+const planHelp = `Usage: stoke plan [options] [targets...]
+
+With no targets, plan lists all root tasks and their dependencies. Explicit task
+or group targets limit the plan to their dependency closure.
+The header lists selectable root tasks, task groups and the default-run group.
+Bare run uses default-run when configured; otherwise it selects all root tasks,
+including publication tasks. Plan never executes tasks.
+Options precede targets.
+
+Options:`
 
 const runHelp = `Usage: stoke run [options] [targets...]
 
@@ -55,6 +69,7 @@ Example
 
 Options precede targets. With no targets, Stoke selects all root tasks,
 including publication tasks, unless default-run selects a task group.
+Use stoke plan to see selectable tasks, groups and the run default.
 Use a fresh directory outside the input context for --output. Local file exports update matching files and merge directories
 in the workspace. --output leaves those destinations in place.
 
@@ -88,7 +103,7 @@ func runContext(ctx context.Context, args []string, out, errOut io.Writer) int {
 		}
 		return 0
 	}
-	if len(args) == 2 && args[0] == "help" && (args[1] == "run" || args[1] == "registry") {
+	if len(args) == 2 && args[0] == "help" && (args[1] == "run" || args[1] == "plan" || args[1] == "registry") {
 		args = []string{args[1], "--help"}
 	}
 	command := args[0]
@@ -123,15 +138,7 @@ func runContext(ctx context.Context, args []string, out, errOut io.Writer) int {
 	inputs := map[string]string{}
 	if command == "check" || command == "plan" || command == "run" {
 		fs.Func("input", "workflow input NAME=VALUE (repeat for multiple inputs)", func(argument string) error {
-			name, value, ok := strings.Cut(argument, "=")
-			if !ok || name == "" {
-				return errors.New("input requires NAME=VALUE")
-			}
-			if _, exists := inputs[name]; exists {
-				return fmt.Errorf("duplicate input %q", name)
-			}
-			inputs[name] = value
-			return nil
+			return addWorkflowInput(inputs, argument)
 		})
 	}
 	output := ""
@@ -139,6 +146,12 @@ func runContext(ctx context.Context, args []string, out, errOut io.Writer) int {
 	tlsVerify := true
 	if command == "check" || command == "run" {
 		fs.StringVar(&options.ContextDir, "context", "", "input directory (default: workflow's directory; cwd for OCI)")
+	}
+	if command == "plan" {
+		fs.Usage = func() {
+			_, _ = fmt.Fprintln(fs.Output(), planHelp)
+			fs.PrintDefaults()
+		}
 	}
 	if command == "pull" {
 		fs.StringVar(&output, "output", "", "write YAML to a fresh file instead of stdout")
@@ -293,6 +306,24 @@ func runContext(ctx context.Context, args []string, out, errOut io.Writer) int {
 				_, err = fmt.Fprintf(out, "Valid workflow: %s (%d selected jobs)\n", loaded.Reference, jobCount(plan))
 			}
 		case "plan":
+			var discovery strings.Builder
+			fmt.Fprintf(&discovery, "Selectable root tasks: %s\n", strings.Join(loaded.Targets, ", "))
+			if len(loaded.RootWorkflow.Groups) == 0 {
+				discovery.WriteString("Task groups: none\n")
+			} else {
+				discovery.WriteString("Task groups:\n")
+				for _, name := range slices.Sorted(maps.Keys(loaded.RootWorkflow.Groups)) {
+					fmt.Fprintf(&discovery, "  %s: %s\n", name, strings.Join(loaded.RootWorkflow.Groups[name], ", "))
+				}
+			}
+			if name := loaded.RootWorkflow.DefaultRun; name != "" {
+				fmt.Fprintf(&discovery, "Default run: group %s (%s)\n", name, strings.Join(loaded.RootWorkflow.Groups[name], ", "))
+			} else {
+				discovery.WriteString("Default run: all root tasks (no default-run; includes publication tasks when declared)\n")
+			}
+			if _, err = fmt.Fprint(out, discovery.String()); err != nil {
+				break
+			}
 			if _, err = fmt.Fprintln(out, "needs: explicit success gates; data-from: consumed outputs (must also succeed)"); err != nil {
 				break
 			}
@@ -392,10 +423,13 @@ func runContext(ctx context.Context, args []string, out, errOut io.Writer) int {
 	}
 	if err != nil {
 		if command == "run" {
-			printFailureSummary(errOut, runReport, runTargets, options, ciMode)
+			printFailureSummary(errOut, runReport, runTargets, options, ciMode, err)
 		}
 		_, _ = fmt.Fprintln(errOut, "stoke:", err)
 		return 1
+	}
+	if command == "run" {
+		printExportSummary(errOut, runReport)
 	}
 	return 0
 }
@@ -495,4 +529,16 @@ func cleanupExecutionInputs(executionErr error, cleanup func() error) error {
 		return nil
 	}
 	return cleanup()
+}
+
+func addWorkflowInput(inputs map[string]string, argument string) error {
+	name, value, ok := strings.Cut(argument, "=")
+	if !ok || name == "" {
+		return errors.New("input requires NAME=VALUE")
+	}
+	if _, exists := inputs[name]; exists {
+		return fmt.Errorf("duplicate input %q", name)
+	}
+	inputs[name] = value
+	return nil
 }

@@ -16,6 +16,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"syscall"
 
 	"github.com/strio-dev/stoke/internal/artifact"
 	coopr "github.com/strio-dev/stoke/internal/engine"
@@ -168,9 +169,20 @@ func hostKey(ctx context.Context, task workflow.Task, workspace string, env, too
 				return errors.New("host cache inputs exceed the 512 MiB/65536 entry bound")
 			}
 			remaining -= info.Size()
-			f, err := os.Open(name)
+			f, err := os.OpenFile(name, os.O_RDONLY|syscall.O_NONBLOCK|syscall.O_NOCTTY, 0)
 			if err != nil {
 				return err
+			}
+			actual, err := f.Stat()
+			if err == nil && (!actual.Mode().IsRegular() || actual.Mode() != info.Mode() ||
+				actual.Size() != info.Size() || !os.SameFile(info, actual)) {
+				err = errors.New("host cache input changed while hashing")
+			}
+			if err == nil {
+				err = ctx.Err()
+			}
+			if err != nil {
+				return errors.Join(err, f.Close())
 			}
 			hash := sha256.New()
 			n, copyErr := io.Copy(hash, &hostContextReader{ctx: ctx, source: io.LimitReader(f, info.Size()+1)})
@@ -666,6 +678,9 @@ func restoreHostCache(ctx context.Context, options Options, key, platform string
 			return false, err
 		}
 		identity = strings.TrimSpace(string(data))
+		if identity == "" {
+			return false, errors.New("host files require SHA256 manifest identity")
+		}
 		local = filepath.Join(local, "oci")
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return false, err

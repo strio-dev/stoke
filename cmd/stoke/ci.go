@@ -61,15 +61,7 @@ func runCI(ctx context.Context, args []string, out, errOut io.Writer) int {
 		})
 		config.Inputs = map[string]string{}
 		fs.Func("input", "workflow input NAME=VALUE (explicit input supplied to plan or generation)", func(value string) error {
-			name, literal, ok := strings.Cut(value, "=")
-			if !ok || name == "" {
-				return errors.New("input requires NAME=VALUE")
-			}
-			if _, exists := config.Inputs[name]; exists {
-				return fmt.Errorf("duplicate input %q", name)
-			}
-			config.Inputs[name] = literal
-			return nil
+			return addWorkflowInput(config.Inputs, value)
 		})
 	}
 	if command == "generate" {
@@ -108,6 +100,7 @@ func runCI(ctx context.Context, args []string, out, errOut io.Writer) int {
 		selectors = append(selectors, fs.Args()...)
 	}
 	var err error
+	var loaded *source.Result
 	switch command {
 	case "plan", "generate":
 		if command == "plan" {
@@ -121,9 +114,8 @@ func runCI(ctx context.Context, args []string, out, errOut io.Writer) int {
 		if err = validateCICheckout(config, nil); err != nil {
 			break
 		}
-		loaded, loadErr := (source.Loader{Client: client, Inputs: config.Inputs}).Load(ctx, config.Workflow)
-		if loadErr != nil {
-			err = loadErr
+		loaded, err = (source.Loader{Client: client, Inputs: config.Inputs}).Load(ctx, config.Workflow)
+		if err != nil {
 			break
 		}
 		defer func() { _ = loaded.Close() }()
@@ -172,6 +164,9 @@ func runCI(ctx context.Context, args []string, out, errOut io.Writer) int {
 			_, err = out.Write(data)
 		}
 
+	}
+	if loaded != nil {
+		err = errors.Join(err, loaded.Close())
 	}
 	if err != nil {
 		_, _ = fmt.Fprintln(errOut, "stoke ci:", err)

@@ -14,7 +14,7 @@ import (
 )
 
 // Use the retained report for human diagnostics; stdout remains the JSON result.
-func printFailureSummary(out io.Writer, report *runner.Report, targets []string, options runner.Options, nativeCI bool) {
+func printFailureSummary(out io.Writer, report *runner.Report, targets []string, options runner.Options, nativeCI bool, runErr error) {
 	if report == nil {
 		return
 	}
@@ -37,7 +37,31 @@ func printFailureSummary(out io.Writer, report *runner.Report, targets []string,
 	}
 	fmt.Fprintf(&text, "Report: %s\n", filepath.Join(report.Directory, "run.json"))
 	if nativeCI {
-		if os.Getenv("GITHUB_ACTIONS") == "true" {
+		var producers []string
+		var collect func(error)
+		collect = func(err error) {
+			switch err := err.(type) {
+			case *runner.CIRestoreError:
+				producers = append(producers, err.Producer)
+			case interface{ Unwrap() []error }:
+				for _, cause := range err.Unwrap() {
+					collect(cause)
+				}
+			case interface{ Unwrap() error }:
+				collect(err.Unwrap())
+			}
+		}
+		collect(runErr)
+		slices.Sort(producers)
+		producers = slices.Compact(producers)
+		if len(producers) != 0 {
+			for _, producer := range producers {
+				fmt.Fprintf(&text, "Cache-only restoration failed for producer %q.\n", producer)
+			}
+			text.WriteString("Check that the producer completed and wrote --cache-to, and that the consumer reads the same repository with --cache-from and working credentials; a shared --cache-dir must be the same actual storage.\n")
+			text.WriteString("Alternatively, run the producer and consumer in the same job; use --co-locate during CI generation.\n")
+			text.WriteString("After correcting the cache or job configuration, rerun through the CI provider with the original success gates.\n")
+		} else if os.Getenv("GITHUB_ACTIONS") == "true" {
 			text.WriteString("Use GitHub's Re-run job to retry with its native prerequisites.\n")
 		} else {
 			text.WriteString("Retry through the CI provider with the original success gates.\n")

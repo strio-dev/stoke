@@ -97,6 +97,27 @@ def check(assets, version, architectures):
                                     env=env, capture_output=True, text=True)
             assert result.returncode == 0, result.stdout + result.stderr
             installed = prefix / "bin/stoke"
+            for mask in (0o022, 0o077):
+                mode_prefix = root / f"prefix {arch} umask {mask:o}"
+                result = subprocess.run(["sh", str(ROOT / "docs/install.sh"), version],
+                                        env={**env, "STOKE_INSTALL_PREFIX": str(mode_prefix)},
+                                        capture_output=True, text=True, umask=mask)
+                assert result.returncode == 0, result.stdout + result.stderr
+                for directory in (mode_prefix, *[path for path in mode_prefix.rglob("*") if path.is_dir()]):
+                    assert directory.stat().st_mode & 0o777 == 0o755, directory
+                for path in mode_prefix.rglob("*"):
+                    if path.is_file():
+                        mode = 0o755 if path == mode_prefix / "bin/stoke" else 0o644
+                        assert path.stat().st_mode & 0o777 == mode, path
+                # Reinstalling must preserve caller-owned directory permissions.
+                for directory in (mode_prefix, mode_prefix / "bin", mode_prefix / "share"):
+                    directory.chmod(0o750)
+                result = subprocess.run(["sh", str(ROOT / "docs/install.sh"), version],
+                                        env={**env, "STOKE_INSTALL_PREFIX": str(mode_prefix)},
+                                        capture_output=True, text=True, umask=mask)
+                assert result.returncode == 0, result.stdout + result.stderr
+                for directory in (mode_prefix, mode_prefix / "bin", mode_prefix / "share"):
+                    assert directory.stat().st_mode & 0o777 == 0o750, directory
             assert installed.read_bytes() == binary
             symbols = subprocess.check_output(["go", "tool", "nm", installed], text=True)
             assert any(line.split()[1:] == ["T", "main.main"] for line in symbols.splitlines()), \
