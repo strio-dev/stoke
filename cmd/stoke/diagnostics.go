@@ -58,9 +58,9 @@ func printFailureSummary(out io.Writer, report *runner.Report, targets []string,
 			for _, producer := range producers {
 				fmt.Fprintf(&text, "Cache-only restoration failed for producer %q.\n", producer)
 			}
-			text.WriteString("Check that the producer completed and wrote --cache-to, and that the consumer reads the same repository with --cache-from and working credentials; a shared --cache-dir must be the same actual storage.\n")
-			text.WriteString("Alternatively, run the producer and consumer in the same job; use --co-locate during CI generation.\n")
-			text.WriteString("After correcting the cache or job configuration, rerun through the CI provider with the original success gates.\n")
+			text.WriteString("If the reported cause is an unavailable producer cache entry, check that the producer completed and wrote --cache-to, and that the consumer reads the same repository with --cache-from and working credentials; a shared --cache-dir must be the same actual storage.\n")
+			text.WriteString("For that cache case, alternatively run the producer and consumer in the same job; use --co-locate during CI generation.\n")
+			text.WriteString("Fix the reported cause before rerunning through the CI provider with the original success gates.\n")
 		} else if os.Getenv("GITHUB_ACTIONS") == "true" {
 			text.WriteString("Use GitHub's Re-run job to retry with its native prerequisites.\n")
 		} else {

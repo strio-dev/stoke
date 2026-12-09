@@ -164,7 +164,7 @@ func TestCacheOnlyRestoreGuidanceNamesProducerAndPreservesJSON(t *testing.T) {
 			before, _ := json.Marshal(report)
 			var out bytes.Buffer
 			printFailureSummary(&out, report, []string{"test"}, runner.Options{}, true, runErr)
-			for _, text := range []string{`producer "build"`, "--cache-to", "--cache-from", "same repository", "working credentials", "same actual storage", "same job", "--co-locate", "After correcting", "original success gates", "Do not invoke a CI task directly"} {
+			for _, text := range []string{`producer "build"`, "If the reported cause is an unavailable producer cache entry", "--cache-to", "--cache-from", "same repository", "working credentials", "same actual storage", "same job", "--co-locate", "Fix the reported cause before rerunning", "original success gates", "Do not invoke a CI task directly"} {
 				if !strings.Contains(out.String(), text) {
 					t.Fatalf("missing restoration guidance %q: %s", text, &out)
 				}
@@ -186,19 +186,33 @@ func TestCacheOnlyRestoreGuidanceNamesProducerAndPreservesJSON(t *testing.T) {
 // The ordinary API failure fixture exercises the CLI handoff of a failed
 // cache-only engine request; the selected consumer must remain skipped.
 func TestNativeCIRestoreFailureGuidanceKeepsConsumerSkipped(t *testing.T) {
-	_, engine, _ := executionCleanupFixture(t)
-	t.Setenv("STOKE_CLEANUP_CODE", "execution_failed")
-	t.Setenv("GITHUB_ACTIONS", "true")
-	t.Setenv("GITHUB_STEP_SUMMARY", "")
-	writeCIFile(t, "stoke.yaml", "version: 1\nassets: [defs/image.coopr]\ntasks:\n  build:\n    coopr: {files: [defs/image.coopr], files-from: component}\n  test: {from: build, cache: false}\n")
-	code, out, stderr := invokeCI([]string{"run", "--ci", "--context", "caller", "--coopr-binary", engine, "test"})
-	var report runner.Report
-	if code != 1 || json.Unmarshal([]byte(out), &report) != nil || report.Status != "failed" || len(report.Tasks) != 2 || report.Tasks[0].Status != "failed" || report.Tasks[1].Status != "skipped" {
-		t.Fatalf("restore failure changed JSON or admitted consumer: exit=%d out=%s stderr=%s", code, out, stderr)
-	}
-	for _, text := range []string{`producer "build"`, "--cache-to", "--cache-from", "original success gates"} {
-		if !strings.Contains(stderr, text) {
-			t.Fatalf("CLI lost restore guidance %q: %s", text, stderr)
-		}
+	for _, tc := range []struct{ name, cause string }{
+		{"unavailable-cache", "required cache result unavailable for stage 0"},
+		{"missing-checkout-input", `select captured COPY/ADD source: copier: stat: "/message.txt": no such file or directory`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, engine, _ := executionCleanupFixture(t)
+			t.Setenv("STOKE_CLEANUP_CODE", "execution_failed")
+			t.Setenv("STOKE_CLEANUP_MESSAGE", tc.cause)
+			t.Setenv("GITHUB_ACTIONS", "true")
+			t.Setenv("GITHUB_STEP_SUMMARY", "")
+			writeCIFile(t, "stoke.yaml", "version: 1\nassets: [defs/image.coopr]\ntasks:\n  build:\n    coopr: {files: [defs/image.coopr], files-from: component}\n  test: {from: build, cache: false}\n")
+			code, out, stderr := invokeCI([]string{"run", "--ci", "--context", "caller", "--coopr-binary", engine, "test"})
+			var report runner.Report
+			if code != 1 || json.Unmarshal([]byte(out), &report) != nil || report.Status != "failed" || len(report.Tasks) != 2 || report.Tasks[0].Status != "failed" || report.Tasks[1].Status != "skipped" {
+				t.Fatalf("restore failure changed JSON or admitted consumer: exit=%d out=%s stderr=%s", code, out, stderr)
+			}
+			if !strings.Contains(report.Tasks[0].Error, tc.cause) {
+				t.Fatalf("original cause lost in JSON: %s", out)
+			}
+			for _, text := range []string{`producer "build"`, tc.cause, "If the reported cause is an unavailable producer cache entry, check", "--cache-to", "--cache-from", "For that cache case", "--co-locate", "Fix the reported cause before rerunning", "original success gates"} {
+				if !strings.Contains(stderr, text) {
+					t.Fatalf("CLI lost conditional restore guidance %q: %s", text, stderr)
+				}
+			}
+			if strings.Contains(stderr, "After correcting the cache or job configuration") {
+				t.Fatalf("CLI prescribed cache changes regardless of cause: %s", stderr)
+			}
+		})
 	}
 }

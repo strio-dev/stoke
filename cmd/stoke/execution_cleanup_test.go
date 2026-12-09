@@ -93,7 +93,11 @@ func TestExecutionCleanupAPIHelper(t *testing.T) {
 			_ = json.NewEncoder(w).Encode(cooprwire.Event{Type: "result", Result: &cooprwire.Result{ImageID: "fixture-image", Platform: "linux/amd64"}})
 			return
 		}
-		_ = json.NewEncoder(w).Encode(cooprwire.Event{Type: "result", Error: &cooprwire.Error{Code: code, Message: "fixture terminal cleanup_failed diagnostic at " + marker}})
+		message := os.Getenv("STOKE_CLEANUP_MESSAGE")
+		if message == "" {
+			message = "fixture terminal cleanup_failed diagnostic at " + marker
+		}
+		_ = json.NewEncoder(w).Encode(cooprwire.Event{Type: "result", Error: &cooprwire.Error{Code: code, Message: message}})
 	})}
 	go func() {
 		parent := os.NewFile(3, "parent")
