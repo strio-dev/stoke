@@ -85,8 +85,13 @@ extend {
 					if info, err := os.Stat(task.OCI); err != nil || info.Size() == 0 {
 						t.Fatalf("%s missing component archive: %v", label, err)
 					}
-				} else if got := string(f.read(filepath.Join(task.Filesystem, "result.txt"))); got != expected {
-					t.Fatalf("%s/%s result=%q want %q", label, task.Name, got, expected)
+				} else {
+					if !filepath.IsAbs(task.Filesystem) {
+						t.Fatalf("%s/%s omitted its requested filesystem output: %q", label, task.Name, task.Filesystem)
+					}
+					if got := string(f.read(filepath.Join(task.Filesystem, "result.txt"))); got != expected {
+						t.Fatalf("%s/%s result=%q want %q", label, task.Name, got, expected)
+					}
 				}
 				if task.Name != "literal" && task.Cache != nil {
 					t.Fatal("native task fabricated unavailable cache counters")
@@ -95,7 +100,7 @@ extend {
 		}
 		return report, log
 	}
-	markers := []string{"STOKE_REGISTRY_LITERAL_RAN", "STOKE_REGISTRY_NATIVE_RAN"}
+	markers := []string{"[literal] STOKE_REGISTRY_LITERAL_RAN", "[native] STOKE_REGISTRY_NATIVE_RAN"}
 	producer, cold := run("producer", "producer", "registry-payload\n", []string{"--cache-to", source}, true)
 	f.requireMarkers(cold, markers, true)
 	f.pruneRealNative("producer", producer, &realCIExecution{driver: "vfs", pruneNative: true})

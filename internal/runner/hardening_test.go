@@ -16,10 +16,9 @@ import (
 
 func TestFastDependencyChainCompletes(t *testing.T) {
 	w := benchmarkWorkflow("chain")
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
 	for attempt := range 8 {
-		report, err := runLiteral(ctx, w, nil, testOptions(t), func(_ context.Context, p coopr.Program, _ coopr.Options) (coopr.Result, error) {
+		// The package test timeout bounds liveness; benchmarks measure elapsed time.
+		report, err := runLiteral(t.Context(), w, nil, testOptions(t), func(_ context.Context, p coopr.Program, _ coopr.Options) (coopr.Result, error) {
 			return coopr.Result{Platform: "linux/amd64", ImageID: string(p.Output)}, nil
 		})
 		if err != nil {

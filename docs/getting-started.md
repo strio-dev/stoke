@@ -2,29 +2,37 @@
 
 Stoke runs on Linux AMD64 and ARM64.
 
-## Install Stoke
+## Build Stoke
+
+The first release is being prepared. In a Stoke source checkout, use Nix to
+build the CLI for your Linux architecture.
 
 ```sh
-curl -fsSL https://stoke.strio.dev/install.sh | sh
+nix build --no-update-lock-file path:.#stoke --out-link result-stoke
+export PATH="$PWD/result-stoke/bin:$PATH"
 stoke version
 ```
 
-The installer checks the release archive's checksum and installs to
-`/usr/local`, using `sudo` when needed. To install an exact
-[release tag](https://github.com/strio-dev/stoke/releases) into a writable
-prefix, substitute the tag for `TAG`.
-
-```sh
-curl -fsSL https://stoke.strio.dev/install.sh | STOKE_INSTALL_PREFIX="$HOME/.local" sh -s -- TAG
-export PATH="$HOME/.local/bin:$PATH"
-```
+Keep the checkout and its `result-stoke` link available while using the CLI.
 
 ## Prepare rootless execution
 
-Install [Coopr](https://coopr.strio.dev/getting-started/) to run container
-workflows. The first workflow needs a Coopr executable that supports
-[selected-file exports](reference/workflow.md#outputs). Stoke finds Coopr on
-PATH. See [engine selection](guides/coopr-api.md) for executable overrides.
+For development and qualification, build Coopr from the revision selected by
+this checkout's SDK.
+
+```sh
+nix build --no-update-lock-file \
+  github:strio-dev/coopr/8a9a12c29263965309b10943faf417197b39698f#coopr \
+  --out-link result-coopr
+export STOKE_COOPR_BINARY="$PWD/result-coopr/bin/coopr"
+```
+
+The first workflow uses [selected-file exports](reference/workflow.md#outputs).
+This source revision supplies that capability. Coopr `0.6.0` predates selected-file
+exports. The absolute executable path remains valid when the tutorial changes
+directories. See [engine selection](guides/coopr-api.md) for capability checks
+and executable overrides. Review its patched-toolchain requirement before
+using the engine in production.
 
 Use a regular Linux account with user namespaces enabled, subordinate UID and GID allocations in `/etc/subuid` and `/etc/subgid`, and working `newuidmap` and `newgidmap` helpers. Container execution also needs an OCI runtime such as `crun`, an appropriate containers/image signature policy and usable containers/storage support.
 

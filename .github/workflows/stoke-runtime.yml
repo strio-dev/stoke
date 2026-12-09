@@ -259,17 +259,24 @@ jobs:
               export STOKE_SMOKE_BUSYBOX=/fixture/busybox
               export STOKE_CACHE_CI_EVIDENCE_DIR=/tmp/stoke-evidence
               exec /fixture/artifact.test -test.v -test.short=false -test.count=1 -test.timeout=12m -test.parallel=1 \
-                -test.run "^TestCIRegistryCacheRoundTripWithCoopr$"
+                -test.run "^TestCIRegistry(CacheRoundTrip|GeneratedStages)WithCoopr$"
             ' | tee "$log"
           grep -Fxq PASS "$log"
           grep -Eq '^--- PASS: TestCIRegistryCacheRoundTripWithCoopr [(][0-9.]+s[)]$' "$log"
+          grep -Eq '^--- PASS: TestCIRegistryGeneratedStagesWithCoopr [(][0-9.]+s[)]$' "$log"
   runtime:
     if: ${{ github.event_name == 'push' }}
     strategy:
       fail-fast: false
       max-parallel: 1
       matrix:
-        os: [ubuntu-24.04, ubuntu-24.04-arm]
+        include:
+          - os: ubuntu-24.04
+            system: x86_64-linux
+            arch: amd64
+          - os: ubuntu-24.04-arm
+            system: aarch64-linux
+            arch: arm64
     runs-on: ${{ matrix.os }}
     timeout-minutes: 35
     steps:
@@ -322,21 +329,28 @@ jobs:
             github:strio-dev/coopr/8a9a12c29263965309b10943faf417197b39698f#coopr \
             --out-link "$RUNNER_TEMP/coopr-package"
           "$RUNNER_TEMP/coopr-package/bin/coopr" --version
-      - name: Build Stoke from this commit
+      - name: Build and verify the standalone Stoke archive from this commit
         shell: bash
-        run: nix build --no-update-lock-file --max-jobs 1 --cores 2 path:.#stoke --out-link "$RUNNER_TEMP/stoke"
+        run: |
+          nix build --no-update-lock-file --max-jobs 1 --cores 2 \
+            path:.#checks.${{ matrix.system }}.release --out-link "$RUNNER_TEMP/stoke-release"
+          (cd "$RUNNER_TEMP/stoke-release" && sha256sum --check SHA256SUMS)
+          mkdir -m 700 "$RUNNER_TEMP/stoke-archive"
+          tar -xzf "$RUNNER_TEMP/stoke-release/stoke-linux-${{ matrix.arch }}.tar.gz" \
+            -C "$RUNNER_TEMP/stoke-archive"
+          test "$("$RUNNER_TEMP/stoke-archive/stoke" version)" = 'stoke 0.0.0-review'
       - name: Run native mounts and isolated registry roundtrips
         shell: bash
         run: |
           mkdir -m 700 "$RUNNER_TEMP/stoke-runtime-evidence" "$RUNNER_TEMP/stoke-runtime-tmp"
           nix develop --no-update-lock-file --max-jobs 1 --cores 2 path:. -c env \
-            STOKE_BINARY="$RUNNER_TEMP/stoke/bin/stoke" \
+            STOKE_BINARY="$RUNNER_TEMP/stoke-archive/stoke" \
             STOKE_COOPR_BINARY="$RUNNER_TEMP/coopr-package/bin/coopr" \
             STOKE_CACHE_CI_EVIDENCE_DIR="$RUNNER_TEMP/stoke-runtime-evidence" \
             TMPDIR="$RUNNER_TEMP/stoke-runtime-tmp" \
             GOMAXPROCS=1 GOMEMLIMIT=768MiB GOFLAGS=-p=1 \
             go test -count=1 -v -timeout=12m -parallel=1 ./internal/artifact \
-              -run '^(TestMountsAndEnvironmentsWithCoopr|TestRegistryCacheWithCoopr|TestCIRegistryCacheRoundTripWithCoopr)$'
+              -run '^(TestMountsAndEnvironmentsWithCoopr|TestRegistryCacheWithCoopr|TestCIRegistryCacheRoundTripWithCoopr|TestCIRegistryGeneratedStagesWithCoopr)$'
       - name: Read bounded kernel denial context
         if: failure()
         shell: bash

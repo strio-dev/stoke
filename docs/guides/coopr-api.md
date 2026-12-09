@@ -26,18 +26,27 @@ Requested network modes require the corresponding Coopr networking capabilities.
 A cache miss for one of these CI prerequisites fails the run instead of
 re-executing the prerequisite.
 
-Select a Coopr executable that matches the SDK revision used to build Stoke
-(the revision in `go.mod` for a source build). Stoke checks API version and
-required capabilities at startup; a version label alone does not establish
-compatibility. For packaged installations, keep `coopr` with its `libexec`
-directory and verify the archive against its published `SHA256SUMS`.
-
-Select an executable for local workflows.
+Select a Coopr executable that matches the SDK revision used to build Stoke.
+This checkout selects `8a9a12c29263965309b10943faf417197b39698f` in `go.mod`.
+For development and qualification, build it with Nix and select its absolute
+executable path.
 
 ```sh
-export STOKE_COOPR_BINARY=/absolute/path/to/compatible/coopr
-stoke run test
+nix build --no-update-lock-file \
+  github:strio-dev/coopr/8a9a12c29263965309b10943faf417197b39698f#coopr \
+  --out-link result-coopr
+export STOKE_COOPR_BINARY="$PWD/result-coopr/bin/coopr"
 ```
+
+This pinned Coopr package builds with Go `1.27.3`. Before production use,
+qualify a compatible Coopr distribution built with a patched, supported Go
+toolchain. The Go `1.27` series requires `1.27.4` or later to include the fix
+for [GO-2026-6859](https://pkg.go.dev/vuln/GO-2026-6859).
+
+Coopr `0.6.0` predates the selected-file exports used by the first workflow.
+Stoke checks API version and required capabilities at startup. For packaged
+Coopr installations, keep `coopr` with its `libexec` directory and verify the
+archive against its published `SHA256SUMS`.
 
 Or override the selection for one run:
 

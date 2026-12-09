@@ -43,7 +43,7 @@ type mountsRuntimeReport struct {
 type mountsRuntimeFixture struct {
 	t                          *testing.T
 	ctx                        context.Context
-	binary, work, caller       string
+	binary, work, caller, temp string
 	workflow, policy, registry string
 	env                        []string
 	reports                    map[string]string
@@ -79,16 +79,17 @@ func TestMountsAndEnvironmentsWithCoopr(t *testing.T) {
 		registry: strings.TrimPrefix(registry.URL, "http://"), reports: map[string]string{},
 	}
 	t.Logf("Retained mounts/environment acceptance evidence: %s", work)
-	temp := filepath.Join(work, "tmp")
-	if err := os.Mkdir(temp, 0700); err != nil {
+	f.temp, err = os.MkdirTemp("", "")
+	if err != nil {
 		t.Fatal(err)
 	}
+	t.Logf("Retained private runtime temporary directory: %s", f.temp)
 	f.env = append(os.Environ(), "STOKE_COOPR_BINARY="+coopr,
-		"TMPDIR="+temp, "XDG_STATE_HOME="+filepath.Join(work, "state"),
+		"TMPDIR="+f.temp, "XDG_STATE_HOME="+filepath.Join(work, "state"),
 		"XDG_CACHE_HOME="+filepath.Join(work, "cache"), "XDG_DATA_HOME="+filepath.Join(work, "data"),
 		"XDG_CONFIG_HOME="+filepath.Join(work, "config"))
 	defer func() {
-		data, marshalErr := json.MarshalIndent(map[string]any{"passed": !t.Failed(), "evidence": work, "checks": f.checks, "reports": f.reports}, "", "  ")
+		data, marshalErr := json.MarshalIndent(map[string]any{"passed": !t.Failed(), "evidence": work, "temporaryRoot": f.temp, "checks": f.checks, "reports": f.reports}, "", "  ")
 		if marshalErr != nil {
 			t.Error(marshalErr)
 			return
@@ -139,7 +140,7 @@ from "scratch" as="ci" {
 	equivalence := []any{mountsRuntimeRun(`printf '%s|%s|%s\n' "$NATIVE" "$OVERRIDE" "$PWD" > /equivalence.txt`, nil)}
 	inherited := []any{mountsRuntimeRun(`printf '%s|%s|%s\n' "$NATIVE" "$OVERRIDE" "$PWD" > /inherited.txt`, nil)}
 	inline := func() map[string]any {
-		return map[string]any{"build": build, "contexts": contexts, "env": map[string]string{"OVERRIDE": "task"}, "workdir": "/task-work", "steps": equivalence}
+		return map[string]any{"outputs": map[string]bool{"filesystem": true}, "build": build, "contexts": contexts, "env": map[string]string{"OVERRIDE": "task"}, "workdir": "/task-work", "steps": equivalence}
 	}
 	readerMounts := []any{
 		map[string]any{"type": "context", "source": "payload.txt", "target": "/primary.txt"},
@@ -160,28 +161,28 @@ from "scratch" as="ci" {
 	tasks := map[string]any{
 		"base":     map[string]any{"coopr": definition, "contexts": contexts},
 		"inline-a": inline(), "inline-b": inline(),
-		"inline-inherited":   map[string]any{"build": build, "contexts": contexts, "steps": inherited},
-		"explicit-inherited": map[string]any{"from": "base", "steps": inherited},
-		"explicit":           map[string]any{"from": "base", "env": map[string]string{"OVERRIDE": "task"}, "workdir": "/task-work", "steps": equivalence},
-		"reader":             map[string]any{"image": "scratch", "contexts": contexts, "mounts": readerMounts, "steps": mountsRuntimeSteps(readerCommand, nil)},
+		"inline-inherited":   map[string]any{"outputs": map[string]bool{"filesystem": true}, "build": build, "contexts": contexts, "steps": inherited},
+		"explicit-inherited": map[string]any{"outputs": map[string]bool{"filesystem": true}, "from": "base", "steps": inherited},
+		"explicit":           map[string]any{"outputs": map[string]bool{"filesystem": true}, "from": "base", "env": map[string]string{"OVERRIDE": "task"}, "workdir": "/task-work", "steps": equivalence},
+		"reader":             map[string]any{"outputs": map[string]bool{"filesystem": true}, "image": "scratch", "contexts": contexts, "mounts": readerMounts, "steps": mountsRuntimeSteps(readerCommand, nil)},
 		"selector":           map[string]any{"image": "scratch", "steps": mountsRuntimeSteps(`/bin/busybox cp /selected.txt /selected-proof.txt; echo STOKE_MOUNT_SELECTOR_RAN`, []any{selectorMount})},
-		"snapshot":           map[string]any{"image": "scratch", "steps": mountsRuntimeSteps(`printf generated > /snapshot/generated; /bin/busybox cp /snapshot/generated /snapshot-proof.txt`, []any{map[string]any{"type": "context", "target": "/snapshot", "read-only": false}})},
-		"named-snapshot":     map[string]any{"image": "scratch", "contexts": contexts, "steps": mountsRuntimeSteps(`printf generated > /snapshot/generated; /bin/busybox cp /snapshot/generated /snapshot-proof.txt`, []any{map[string]any{"type": "context", "context": "fixtures", "target": "/snapshot", "read-only": false}})},
-		"image-overlay":      map[string]any{"image": "scratch", "steps": append(mountsRuntimeSteps(`printf disposable >/input/temporary; /bin/busybox cp /input/temporary /overlay-proof.txt`, []any{map[string]any{"type": "image", "image": image, "target": "/input", "read-only": false}}), mountsRuntimeRun(`test ! -e /input/temporary`, []any{map[string]any{"type": "image", "image": image, "target": "/input"}}))},
-		"stage-overlay":      map[string]any{"image": "scratch", "steps": append(mountsRuntimeSteps(`printf disposable >/input/temporary; /bin/busybox cp /input/temporary /overlay-proof.txt`, []any{map[string]any{"type": "stage", "from": "base", "target": "/input", "read-only": false}}), mountsRuntimeRun(`test ! -e /input/temporary`, []any{map[string]any{"type": "stage", "from": "base", "target": "/input"}}))},
+		"snapshot":           map[string]any{"outputs": map[string]bool{"filesystem": true}, "image": "scratch", "steps": mountsRuntimeSteps(`printf generated > /snapshot/generated; /bin/busybox cp /snapshot/generated /snapshot-proof.txt`, []any{map[string]any{"type": "context", "target": "/snapshot", "read-only": false}})},
+		"named-snapshot":     map[string]any{"outputs": map[string]bool{"filesystem": true}, "image": "scratch", "contexts": contexts, "steps": mountsRuntimeSteps(`printf generated > /snapshot/generated; /bin/busybox cp /snapshot/generated /snapshot-proof.txt`, []any{map[string]any{"type": "context", "context": "fixtures", "target": "/snapshot", "read-only": false}})},
+		"image-overlay":      map[string]any{"outputs": map[string]bool{"filesystem": true}, "image": "scratch", "steps": append(mountsRuntimeSteps(`printf disposable >/input/temporary; /bin/busybox cp /input/temporary /overlay-proof.txt`, []any{map[string]any{"type": "image", "image": image, "target": "/input", "read-only": false}}), mountsRuntimeRun(`test ! -e /input/temporary`, []any{map[string]any{"type": "image", "image": image, "target": "/input"}}))},
+		"stage-overlay":      map[string]any{"outputs": map[string]bool{"filesystem": true}, "image": "scratch", "steps": append(mountsRuntimeSteps(`printf disposable >/input/temporary; /bin/busybox cp /input/temporary /overlay-proof.txt`, []any{map[string]any{"type": "stage", "from": "base", "target": "/input", "read-only": false}}), mountsRuntimeRun(`test ! -e /input/temporary`, []any{map[string]any{"type": "stage", "from": "base", "target": "/input"}}))},
 		"live-write":         map[string]any{"image": "scratch", "steps": mountsRuntimeSteps(`printf 'mutation\n' >> /live/effects.txt; /bin/busybox cp /live/input.txt /live-proof.txt; echo STOKE_LIVE_MOUNT_RAN`, []any{map[string]any{"type": "host", "source": "../live", "target": "/live", "read-only": false, "relabel": "shared"}})},
 		"live-readonly":      map[string]any{"image": "scratch", "steps": mountsRuntimeSteps(`if (printf bad >>/live-readonly/input.txt) 2>/dev/null; then exit 21; fi; /bin/busybox cp /live-readonly/input.txt /live-proof.txt`, []any{readonlyHost})},
-		"cache":              map[string]any{"image": "scratch", "cache": false, "steps": mountsRuntimeSteps(`if test -e /cache/seed; then printf warm >/cache-state.txt; else printf cold >/cache-state.txt; printf seed >/cache/seed; fi`, []any{map[string]any{"type": "cache", "id": "stoke-mount-runtime-cache", "sharing": "locked", "target": "/cache"}})},
+		"cache":              map[string]any{"outputs": map[string]bool{"filesystem": true}, "image": "scratch", "cache": false, "steps": mountsRuntimeSteps(`if test -e /cache/seed; then printf warm >/cache-state.txt; else printf cold >/cache-state.txt; printf seed >/cache/seed; fi`, []any{map[string]any{"type": "cache", "id": "stoke-mount-runtime-cache", "sharing": "locked", "target": "/cache"}})},
 	}
 	f.setTasks(tasks)
 	cold, coldLog := f.run("cold", true)
 	f.verifyEquivalence(cold)
 	f.requireFile(cold, "reader", "proof.txt", "primary-one\nnamed-one\nimage-one\nimage-one\nnamed-one\nartifact-one\nartifact-one\n")
 	f.requireFile(cold, "cache", "cache-state.txt", "cold")
-	if !bytes.Equal(f.read(filepath.Join(f.task(cold, "reader").Filesystem, "saved.tar")), archive) {
+	if !bytes.Equal(f.readOutput("reader", f.task(cold, "reader").Filesystem, "saved.tar"), archive) {
 		t.Fatal("artifact RUN mount unpacked or altered an archive blob")
 	}
-	if !mountsRuntimeExecuted(coldLog, "STOKE_MOUNT_READER_RAN") {
+	if !mountsRuntimeExecuted(coldLog, "[reader] STOKE_MOUNT_READER_RAN") {
 		t.Fatal("cold immutable RUN did not execute")
 	}
 	for _, task := range []string{"snapshot", "named-snapshot"} {
@@ -200,13 +201,13 @@ from "scratch" as="ci" {
 	f.verifyEquivalence(warm)
 	f.requireFile(warm, "cache", "cache-state.txt", "warm")
 	reader := f.task(warm, "reader")
-	if reader.Cache == nil || reader.Cache.Hits == 0 || reader.Cache.Misses != 0 || mountsRuntimeExecuted(warmLog, "STOKE_MOUNT_READER_RAN") {
+	if reader.Cache == nil || reader.Cache.Hits == 0 || reader.Cache.Misses != 0 || mountsRuntimeExecuted(warmLog, "[reader] STOKE_MOUNT_READER_RAN") {
 		t.Fatalf("immutable reader failed warm reuse: cache=%+v", reader.Cache)
 	}
 	if string(f.read(filepath.Join(work, "live", "effects.txt"))) != "mutation\nmutation\n" {
 		t.Fatalf("live writable effects were skipped on warm result: %q", f.read(filepath.Join(work, "live", "effects.txt")))
 	}
-	if !mountsRuntimeExecuted(warmLog, "STOKE_LIVE_MOUNT_RAN") {
+	if !mountsRuntimeExecuted(warmLog, "[live-write] STOKE_LIVE_MOUNT_RAN") {
 		t.Fatal("warm writable host mutation RUN was cached")
 	}
 	f.checks = append(f.checks, "cold-warm-immutable-reuse-live-side-effects-and-persistent-disposable-cache")
@@ -216,13 +217,13 @@ from "scratch" as="ci" {
 	f.write(filepath.Join(work, "inputs", "payload.txt"), []byte("named-two\n"), 0644)
 	changed, changedLog := f.run("named-content-change", true, "reader")
 	f.requireFile(changed, "reader", "proof.txt", "primary-one\nnamed-two\nimage-one\nimage-one\nnamed-two\nartifact-one\nartifact-one\n")
-	if !mountsRuntimeExecuted(changedLog, "STOKE_MOUNT_READER_RAN") {
+	if !mountsRuntimeExecuted(changedLog, "[reader] STOKE_MOUNT_READER_RAN") {
 		t.Fatal("named context content edit did not invalidate RUN")
 	}
 	f.write(filepath.Join(f.caller, "payload.txt"), []byte("primary-two\n"), 0644)
 	changed, changedLog = f.run("primary-content-change", true, "reader")
 	f.requireFile(changed, "reader", "proof.txt", "primary-two\nnamed-two\nimage-one\nimage-one\nnamed-two\nartifact-one\nartifact-one\n")
-	if !mountsRuntimeExecuted(changedLog, "STOKE_MOUNT_READER_RAN") {
+	if !mountsRuntimeExecuted(changedLog, "[reader] STOKE_MOUNT_READER_RAN") {
 		t.Fatal("primary context content edit did not invalidate RUN")
 	}
 	newArtifact := f.pushArtifact("files", map[string][]byte{"payload.txt": []byte("artifact-two\n"), "payload.tar": archive})
@@ -235,7 +236,7 @@ from "scratch" as="ci" {
 	f.setTasks(tasks)
 	changed, changedLog = f.run("artifact-digest-change", true, "reader")
 	f.requireFile(changed, "reader", "proof.txt", "primary-two\nnamed-two\nimage-one\nimage-one\nnamed-two\nartifact-two\nartifact-two\n")
-	if !mountsRuntimeExecuted(changedLog, "STOKE_MOUNT_READER_RAN") {
+	if !mountsRuntimeExecuted(changedLog, "[reader] STOKE_MOUNT_READER_RAN") {
 		t.Fatal("artifact digest edit did not invalidate RUN")
 	}
 	newImage := f.pushImage("image", map[string][]byte{"bin/busybox": f.read(busybox), "image.txt": []byte("image-two\n"), "left.txt": []byte("selected\n"), "right.txt": []byte("selected\n")})
@@ -248,13 +249,13 @@ from "scratch" as="ci" {
 	f.setTasks(tasks)
 	changed, changedLog = f.run("image-digest-change", true, "reader")
 	f.requireFile(changed, "reader", "proof.txt", "primary-two\nnamed-two\nimage-two\nimage-two\nnamed-two\nartifact-two\nartifact-two\n")
-	if !mountsRuntimeExecuted(changedLog, "STOKE_MOUNT_READER_RAN") {
+	if !mountsRuntimeExecuted(changedLog, "[reader] STOKE_MOUNT_READER_RAN") {
 		t.Fatal("image digest edit did not invalidate RUN")
 	}
 	selectorMount["source"] = "/right.txt"
 	f.setTasks(tasks)
 	_, changedLog = f.run("selected-path-change", true, "selector")
-	if !mountsRuntimeExecuted(changedLog, "STOKE_MOUNT_SELECTOR_RAN") {
+	if !mountsRuntimeExecuted(changedLog, "[selector] STOKE_MOUNT_SELECTOR_RAN") {
 		t.Fatal("selected image path edit reused an unrelated RUN result")
 	}
 	f.checks = append(f.checks, "equal-size-preserved-mtime-content-digest-and-selected-path-invalidation")
@@ -266,7 +267,7 @@ from "scratch" as="ci" {
 }
 
 // Native progress prints authored argv even for cache hits. Only a standalone
-// output line attests that the fixture marker command actually ran.
+// task-attributed output line attests that the fixture marker command actually ran.
 func mountsRuntimeExecuted(log []byte, marker string) bool {
 	for line := range bytes.SplitSeq(log, []byte("\n")) {
 		if bytes.Equal(line, []byte(marker)) {
@@ -278,17 +279,21 @@ func mountsRuntimeExecuted(log []byte, marker string) bool {
 
 func TestMountExecutionMarkersExcludePrintedInstructions(t *testing.T) {
 	for _, marker := range []string{"STOKE_MOUNT_READER_RAN", "STOKE_PLATFORM_EXECUTED:aarch64"} {
+		expected := "[reader] " + marker
 		for _, rendered := range []string{
-			"STEP 3: RUN echo " + marker + "\nUsing cache",
-			`RUN ["/bin/sh","-c","echo ` + marker + `"]`,
-			"==> RUN echo " + marker,
+			marker,
+			"[other] " + marker,
+			"[reader] STEP 3: RUN echo " + marker + "\nUsing cache",
+			`[reader] RUN ["/bin/sh","-c","echo ` + marker + `"]`,
+			"[reader] ==> RUN echo " + marker,
+			"[reader] Using cache: " + marker,
 		} {
-			if mountsRuntimeExecuted([]byte(rendered+"\n"), marker) {
-				t.Fatalf("printed instruction mistaken for executed output: %s", rendered)
+			if mountsRuntimeExecuted([]byte(rendered+"\n"), expected) {
+				t.Fatalf("printed instruction or unrelated output mistaken for execution: %s", rendered)
 			}
 		}
-		if !mountsRuntimeExecuted([]byte("STEP 3: RUN echo "+marker+"\n"+marker+"\n"), marker) {
-			t.Fatal("actual standalone execution marker not recognized")
+		if !mountsRuntimeExecuted([]byte("[reader] STEP 3: RUN echo "+marker+"\n"+expected+"\n"), expected) {
+			t.Fatal("actual task-attributed execution marker not recognized")
 		}
 	}
 }
@@ -329,6 +334,14 @@ func (f *mountsRuntimeFixture) read(path string) []byte {
 		f.t.Fatal(err)
 	}
 	return data
+}
+
+func (f *mountsRuntimeFixture) readOutput(task, filesystem, path string) []byte {
+	f.t.Helper()
+	if !filepath.IsAbs(filesystem) {
+		f.t.Fatalf("%s omitted its requested filesystem output: %q", task, filesystem)
+	}
+	return f.read(filepath.Join(filesystem, path))
 }
 
 func (f *mountsRuntimeFixture) encode(value any) []byte {
@@ -411,7 +424,7 @@ func (f *mountsRuntimeFixture) task(report mountsRuntimeReport, name string) mou
 
 func (f *mountsRuntimeFixture) requireFile(report mountsRuntimeReport, task, path, want string) {
 	f.t.Helper()
-	if got := string(f.read(filepath.Join(f.task(report, task).Filesystem, path))); got != want {
+	if got := string(f.readOutput(task, f.task(report, task).Filesystem, path)); got != want {
 		f.t.Fatalf("%s/%s = %q, want %q", task, path, got, want)
 	}
 }
@@ -569,7 +582,7 @@ func (f *mountsRuntimeFixture) qualifyLockedCache() {
 	for _, name := range []string{"a", "b"} {
 		preflight := fmt.Sprintf(`printf %s >/gate/ready; /bin/busybox head -c 1 /gate/release-%s >/ready`, name, name)
 		critical := `if ! /bin/busybox mkdir /cache/active; then echo concurrent-cache-writer >&2; exit 29; fi; count=0; if test -e /cache/count; then count=$(/bin/busybox cat /cache/count); fi; count=$((count+1)); printf '%s' "$count" >/cache/count; printf '%s' "$count" >/counter.txt; /bin/busybox rmdir /cache/active`
-		tasks[name] = map[string]any{"image": "scratch", "cache": false, "steps": append(mountsRuntimeSteps(preflight, []any{gate}), mountsRuntimeRun(critical, []any{map[string]any{"type": "cache", "id": "stoke-mount-runtime-critical", "sharing": "locked", "target": "/cache"}}))}
+		tasks[name] = map[string]any{"outputs": map[string]bool{"filesystem": true}, "image": "scratch", "cache": false, "steps": append(mountsRuntimeSteps(preflight, []any{gate}), mountsRuntimeRun(critical, []any{map[string]any{"type": "cache", "id": "stoke-mount-runtime-critical", "sharing": "locked", "target": "/cache"}}))}
 	}
 	f.setTasks(tasks)
 	report, _ := f.run("concurrent-locked-cache", true)
@@ -583,7 +596,7 @@ func (f *mountsRuntimeFixture) qualifyLockedCache() {
 	}
 	counts := []string{}
 	for _, name := range []string{"a", "b"} {
-		counts = append(counts, string(f.read(filepath.Join(f.task(report, name).Filesystem, "counter.txt"))))
+		counts = append(counts, string(f.readOutput(name, f.task(report, name).Filesystem, "counter.txt")))
 	}
 	slices.Sort(counts)
 	if !reflect.DeepEqual(counts, []string{"1", "2"}) {
@@ -732,23 +745,26 @@ func mountsRuntimeDescendants(pid int) []int {
 
 func (f *mountsRuntimeFixture) requirePrivateCleanup() {
 	f.t.Helper()
-	leaks, err := mountsRuntimePrivateLeaks(f.work)
+	leaks, err := mountsRuntimePrivateLeaks(f.work, f.temp)
 	if err != nil {
 		f.t.Fatal(err)
 	}
 	if len(leaks) != 0 {
 		f.t.Fatalf("private materializations survived engine drain: %v", leaks)
 	}
-	f.write(filepath.Join(f.work, "private-cleanup.json"), f.encode(map[string]any{"ownedRoots": []string{filepath.Join(f.work, "tmp"), filepath.Join(f.work, "cache"), filepath.Join(f.work, "state")}, "privateLeaks": []string{}, "persistentNativeCacheVolumesRetained": true}), 0600)
+	f.write(filepath.Join(f.work, "private-cleanup.json"), f.encode(map[string]any{"ownedRoots": []string{f.temp, filepath.Join(f.work, "cache"), filepath.Join(f.work, "state")}, "privateLeaks": []string{}, "persistentNativeCacheVolumesRetained": true}), 0600)
 }
 
 // Inspect the actual owned temp parents, including Cache.MountDir and the
 // graph-root temp directories selected by worker supervision. Buildah cache
 // volumes and retained native image filesystems are deliberately persistent.
-func mountsRuntimePrivateLeaks(work string) ([]string, error) {
+func mountsRuntimePrivateLeaks(work, temp string) ([]string, error) {
 	var leaks []string
 	for _, name := range []string{"tmp", "cache", "state"} {
 		root := filepath.Join(work, name)
+		if name == "tmp" {
+			root = temp
+		}
 		if _, err := os.Stat(root); os.IsNotExist(err) {
 			continue
 		} else if err != nil {
@@ -774,11 +790,11 @@ func mountsRuntimePrivateLeaks(work string) ([]string, error) {
 				".coopr-build-worker-", ".coopr-stage-worker-", ".coopr-api-", ".coopr-run-",
 			} {
 				if strings.HasPrefix(entry.Name(), prefix) {
-					relative, err := filepath.Rel(work, path)
+					relative, err := filepath.Rel(root, path)
 					if err != nil {
 						return err
 					}
-					leaks = append(leaks, relative)
+					leaks = append(leaks, filepath.Join(name, relative))
 					return filepath.SkipDir
 				}
 			}
@@ -793,7 +809,7 @@ func mountsRuntimePrivateLeaks(work string) ([]string, error) {
 }
 
 func TestMountPrivateCleanupChecksWorkerTempAndCacheParents(t *testing.T) {
-	work := t.TempDir()
+	work, temp := t.TempDir(), t.TempDir()
 	want := []string{
 		"cache/stoke/mounts/coopr-artifact-files-leak",
 		"state/stoke/runs/run-fixture/graphroot-tmp/coopr-context-leak",
@@ -803,11 +819,15 @@ func TestMountPrivateCleanupChecksWorkerTempAndCacheParents(t *testing.T) {
 	for _, relative := range append(slices.Clone(want),
 		"cache/stoke/mounts/buildah-cache-1000/volume/coopr-artifact-files-user-content",
 		"state/stoke/runs/run-fixture/graphroot/vfs/dir/image/coopr-context-image-content") {
-		if err := os.MkdirAll(filepath.Join(work, relative), 0700); err != nil {
+		path := filepath.Join(work, relative)
+		if strings.HasPrefix(relative, "tmp/") {
+			path = filepath.Join(temp, strings.TrimPrefix(relative, "tmp/"))
+		}
+		if err := os.MkdirAll(path, 0700); err != nil {
 			t.Fatal(err)
 		}
 	}
-	leaks, err := mountsRuntimePrivateLeaks(work)
+	leaks, err := mountsRuntimePrivateLeaks(work, temp)
 	slices.Sort(want)
 	if err != nil || !reflect.DeepEqual(leaks, want) {
 		t.Fatalf("owned private leaks=%v, want %v; err=%v", leaks, want, err)

@@ -14,6 +14,8 @@ import (
 	"time"
 
 	v1 "github.com/opencontainers/image-spec/specs-go/v1"
+
+	"github.com/strio-dev/stoke/internal/workflow"
 )
 
 type platformRuntimeTask struct {
@@ -62,7 +64,7 @@ func TestPlatformsWithCoopr(t *testing.T) {
 	defer cancel()
 	evidenceParent := os.Getenv("STOKE_PLATFORM_EVIDENCE_DIR")
 	if evidenceParent == "" {
-		evidenceParent = "/tmp"
+		evidenceParent = os.TempDir()
 	}
 	work, err := os.MkdirTemp(evidenceParent, "stoke-platforms-")
 	if err != nil {
@@ -73,18 +75,19 @@ func TestPlatformsWithCoopr(t *testing.T) {
 		workflow: filepath.Join(work, "workflow.json"), policy: filepath.Join(work, "policy.json"), reports: map[string]string{},
 	}, image: image}
 	t.Logf("Retained platform acceptance evidence: %s", work)
-	temp := filepath.Join(work, "tmp")
-	if err := os.Mkdir(temp, 0700); err != nil {
+	f.temp, err = os.MkdirTemp("", "")
+	if err != nil {
 		t.Fatal(err)
 	}
+	t.Logf("Retained private runtime temporary directory: %s", f.temp)
 	f.env = append(os.Environ(), "STOKE_COOPR_BINARY="+coopr,
-		"TMPDIR="+temp, "XDG_STATE_HOME="+filepath.Join(work, "state"),
+		"TMPDIR="+f.temp, "XDG_STATE_HOME="+filepath.Join(work, "state"),
 		"XDG_CACHE_HOME="+filepath.Join(work, "cache"), "XDG_DATA_HOME="+filepath.Join(work, "data"),
 		"XDG_CONFIG_HOME="+filepath.Join(work, "config"))
 	defer func() {
 		f.t = t
 		f.write(filepath.Join(work, "summary.json"), f.encode(map[string]any{
-			"passed": !t.Failed(), "evidence": work, "checks": f.checks, "reports": f.reports,
+			"passed": !t.Failed(), "evidence": work, "temporaryRoot": f.temp, "checks": f.checks, "reports": f.reports,
 			"image": image, "hostPlatform": "linux/amd64", "emulatedPlatform": "linux/arm64",
 			"emulatorProvisioning": "existing runner QEMU/binfmt; unchanged by fixture", "tlsVerification": true,
 		}), 0600)
@@ -288,14 +291,14 @@ func platformRuntimeImageConfig(t *testing.T, layout string) v1.Image {
 
 func (f *platformRuntimeFixture) requireProof(task platformRuntimeTask, want string) {
 	f.t.Helper()
-	if got := string(f.read(filepath.Join(task.Filesystem, "platform-proof.txt"))); got != want {
+	if got := string(f.readOutput(task.Name, task.Filesystem, "platform-proof.txt")); got != want {
 		f.t.Fatalf("%s platform proof=%q, want %q", task.Name, got, want)
 	}
 }
 
 func (f *platformRuntimeFixture) qualifyMatrixCache() {
 	f.setTasks(map[string]any{"direct": map[string]any{
-		"image": f.image, "platform": map[string]string{"matrix": "platform"}, "workdir": "/bin",
+		"outputs": map[string]bool{"filesystem": true}, "image": f.image, "platform": map[string]string{"matrix": "platform"}, "workdir": "/bin",
 		"strategy": map[string]any{"matrix": map[string]any{"include": []any{
 			map[string]string{"platform": "linux/amd64", "uname": "x86_64"},
 			map[string]string{"platform": "linux/arm64", "uname": "aarch64"},
@@ -312,11 +315,14 @@ func (f *platformRuntimeFixture) qualifyMatrixCache() {
 			f.requirePlatform(task, platform)
 			f.requireProof(task, arch+"|direct|direct|/bin\n")
 		}
-		marker := "STOKE_PLATFORM_EXECUTED:" + arch
-		if first.Cache == nil || first.Cache.Misses == 0 || !mountsRuntimeExecuted(coldLog, marker) {
+		coldLabel := (workflow.Job{Name: first.Name, Task: first.Task, Matrix: first.Matrix}).Label()
+		warmLabel := (workflow.Job{Name: second.Name, Task: second.Task, Matrix: second.Matrix}).Label()
+		coldMarker := "[" + coldLabel + "] STOKE_PLATFORM_EXECUTED:" + arch
+		warmMarker := "[" + warmLabel + "] STOKE_PLATFORM_EXECUTED:" + arch
+		if first.Cache == nil || first.Cache.Misses == 0 || !mountsRuntimeExecuted(coldLog, coldMarker) {
 			f.t.Fatalf("%s cold execution missing: cache=%+v", platform, first.Cache)
 		}
-		if second.Cache == nil || second.Cache.Hits == 0 || second.Cache.Misses != 0 || mountsRuntimeExecuted(warmLog, marker) {
+		if second.Cache == nil || second.Cache.Hits == 0 || second.Cache.Misses != 0 || mountsRuntimeExecuted(warmLog, warmMarker) {
 			f.t.Fatalf("%s warm cache did not reuse its result: cache=%+v", platform, second.Cache)
 		}
 		images[platform] = first.ImageID
@@ -340,10 +346,10 @@ func (f *platformRuntimeFixture) qualifyEnvironments() {
 	amd := f.definition("environment.coopr", "x86_64")
 	fixed := f.definition("fixed-arm.coopr", "aarch64")
 	consumer := func(from string) map[string]any {
-		return map[string]any{"from": from, "env": map[string]string{"OVERRIDE": "task"}, "steps": platformRuntimeProof(`"$EXPECTED_ARCH"`)}
+		return map[string]any{"outputs": map[string]bool{"filesystem": true}, "from": from, "env": map[string]string{"OVERRIDE": "task"}, "steps": platformRuntimeProof(`"$EXPECTED_ARCH"`)}
 	}
 	inline := func(platform string, definition map[string]any) map[string]any {
-		task := map[string]any{"build": map[string]any{"coopr": definition["files"], "target": definition["target"]}, "env": map[string]string{"OVERRIDE": "task"}, "steps": platformRuntimeProof(`"$EXPECTED_ARCH"`)}
+		task := map[string]any{"outputs": map[string]bool{"filesystem": true}, "build": map[string]any{"coopr": definition["files"], "target": definition["target"], "args": definition["args"]}, "env": map[string]string{"OVERRIDE": "task"}, "steps": platformRuntimeProof(`"$EXPECTED_ARCH"`)}
 		if platform != "" {
 			task["platform"] = platform
 		}
@@ -352,11 +358,11 @@ func (f *platformRuntimeFixture) qualifyEnvironments() {
 	matching := consumer("fixed-base")
 	matching["platform"] = "linux/arm64"
 	f.setTasks(map[string]any{
-		"native-arm": map[string]any{"platform": "linux/arm64", "coopr": arm},
+		"native-arm": map[string]any{"outputs": map[string]bool{"filesystem": true}, "platform": "linux/arm64", "coopr": arm, "cache": false},
 		"explicit":   consumer("native-arm"),
 		"inline-a":   inline("linux/arm64", arm), "inline-b": inline("linux/arm64", arm),
 		"inline-amd":     inline("linux/amd64", amd),
-		"fixed-base":     map[string]any{"coopr": fixed},
+		"fixed-base":     map[string]any{"outputs": map[string]bool{"filesystem": true}, "coopr": fixed},
 		"fixed-explicit": consumer("fixed-base"), "explicit-match": matching,
 		"fixed-inline": inline("", fixed),
 	})
@@ -376,19 +382,19 @@ func (f *platformRuntimeFixture) qualifyEnvironments() {
 		if name != "native-arm" && name != "fixed-base" {
 			f.requireProof(task, "aarch64|definition|task|/bin\n")
 		}
-		if got := string(f.read(filepath.Join(task.Filesystem, "native-proof.txt"))); got != "aarch64\n" {
+		if got := string(f.readOutput(task.Name, task.Filesystem, "native-proof.txt")); got != "aarch64\n" {
 			f.t.Fatalf("%s native environment RUN proof=%q", name, got)
 		}
 	}
 	amdTask := f.task(report, "inline-amd", "")
 	f.requirePlatform(amdTask, "linux/amd64")
 	f.requireProof(amdTask, "x86_64|definition|task|/bin\n")
-	if !mountsRuntimeExecuted(log, "STOKE_PLATFORM_NATIVE_EXECUTED:aarch64") {
+	if !mountsRuntimeExecuted(log, "[native-arm] STOKE_PLATFORM_NATIVE_EXECUTED:aarch64") {
 		f.t.Fatal("native ARM64 builder RUN did not execute")
 	}
 	proofs := map[string]string{}
 	for _, name := range []string{"explicit", "inline-a", "inline-b", "fixed-explicit", "explicit-match", "fixed-inline"} {
-		proofs[name] = string(f.read(filepath.Join(f.task(report, name, "").Filesystem, "platform-proof.txt")))
+		proofs[name] = string(f.readOutput(name, f.task(report, name, "").Filesystem, "platform-proof.txt"))
 	}
 	f.write(filepath.Join(f.work, "environment-equivalence.json"), f.encode(map[string]any{
 		"proofs": proofs, "generatedProducerCount": producers,
@@ -414,7 +420,7 @@ func (f *platformRuntimeFixture) qualifyConflict() {
 	if !strings.Contains(errorText, "platform") || !strings.Contains(errorText, "linux/amd64") || !strings.Contains(errorText, "linux/arm64") {
 		f.t.Fatalf("conflict lacks requested/actual platform diagnostic: %s", errorText)
 	}
-	if mountsRuntimeExecuted(log, "STOKE_PLATFORM_CONFLICT_EXECUTED") {
+	if mountsRuntimeExecuted(log, "[conflict] STOKE_PLATFORM_CONFLICT_EXECUTED") {
 		f.t.Fatal("conflicting consumer executed")
 	}
 	f.checks = append(f.checks, "explicit-consumer-platform-conflict-fails-before-run-and-blocks-dependent")

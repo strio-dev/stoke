@@ -20,7 +20,7 @@ main() {
         aarch64|arm64) arch=arm64 ;;
         *) fail 'Supported architectures are amd64 and arm64.' ;;
     esac
-    for tool in curl tar sha256sum awk mktemp install; do
+    for tool in curl tar sha256sum awk mktemp install cp; do
         command -v "$tool" >/dev/null 2>&1 || fail "Required tool not found: $tool"
     done
 
@@ -60,6 +60,7 @@ main() {
     chmod -R u+w "$temp_dir"
     $sudo_cmd mkdir -p "$prefix/bin" "$prefix/share/licenses/stoke"
     $sudo_cmd install -m 644 "$temp_dir/LICENSE" "$prefix/share/licenses/stoke/LICENSE"
+    $sudo_cmd cp -R "$temp_dir/third-party" "$prefix/share/licenses/stoke/"
     $sudo_cmd install -m 755 "$temp_dir/stoke" "$prefix/bin/stoke"
 
     printf 'Installed Stoke to %s/bin/stoke\n' "$prefix"

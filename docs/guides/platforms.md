@@ -137,8 +137,9 @@ fresh execution is required. See [cache policy](caching.md).
 
 Explicit targets on native `coopr` builds and inline environments require a
 development engine advertising `build-platform`. Ordinary image programs use
-Coopr's existing program-platform transport. Use Coopr `0.6.0`, selected on PATH
-or through `STOKE_COOPR_BINARY` or `--coopr-binary`.
+Coopr's existing program-platform transport. Use the matching executable in
+[engine selection](coopr-api.md), selected on PATH or through
+`STOKE_COOPR_BINARY` or `--coopr-binary`.
 
 Foreign-architecture RUN uses Coopr/Buildah's existing runtime path and any
 QEMU/binfmt setup already supplied by the runner. Stoke bundles no emulator,

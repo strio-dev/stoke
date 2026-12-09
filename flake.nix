@@ -89,6 +89,7 @@
           checks = {
             build = stoke;
             inherit quality docs;
+            release = pkgs.callPackage ./nix/release-check.nix { inherit stoke go; };
             helpers =
               pkgs.runCommand "stoke-helpers"
                 {
@@ -151,6 +152,7 @@
               inputs.strio-theme.packages.${system}.zensical
             ];
             GOTOOLCHAIN = "local";
+            STOKE_RELEASE_GO_SOURCE = "${go.src}";
             STOKE_SMOKE_BUSYBOX = "${pkgs.pkgsStatic.busybox}/bin/busybox";
           };
         };

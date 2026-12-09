@@ -4,7 +4,8 @@ Run `just integration` on a Linux host configured for rootless execution. It che
 
 Run `just dag-integration` for independent native/literal overlap, dependency joins, bounded admission, concurrent matrix variants, isolated variant outputs and warm-cache restoration. Separate four-task and matrix cancellation cases check active work, queued tasks, downstream gates and descendant cleanup. Its HTTP rendezvous uses a temporary per-process Pasta host-loopback mapping. Set `STOKE_SMOKE_HOST` when another explicitly selected rootless backend needs a different reachable host address. Inspect the retained reports and request traces; this does not establish support for every host or storage driver.
 
-Select Coopr `0.6.0` with `STOKE_COOPR_BINARY=/absolute/path/to/coopr` for Stoke runtime suites.
+Build the matching Coopr source revision described in [engine selection](guides/coopr-api.md)
+and set `STOKE_COOPR_BINARY` to its absolute executable path for runtime suites.
 
 Coopr owns direct API protocol, native literal/progress and CLI service lifetime
 acceptance. From the corresponding Coopr source checkout, run
@@ -99,6 +100,33 @@ registry-transfer performance.
 
 Use `just docs-build` for the docs and `just docs-serve` for a local preview at `127.0.0.1:8000`. Check whether a preview is already running before starting another. Preserve the existing Direction 03 Continuous Rail artwork, outlined Nimbus Sans wordmark, Inter body typography and approved red accent. No palette comparison page is part of the site.
 
+## Review release archives
+
+Build both Linux architectures with an explicit review version and a new output
+directory outside the checkout, then run the real installer acceptance checks.
+
+```sh
+just release-build 0.0.0-review /absolute/path/to/review-archives
+just release-check /absolute/path/to/review-archives 0.0.0-review
+```
+
+The directory contains `stoke-linux-amd64.tar.gz`, `stoke-linux-arm64.tar.gz`
+and `SHA256SUMS`. Each archive contains the static `stoke` executable,
+`LICENSE` and third-party notices. Acceptance verifies architecture, checksum,
+license installation, exact/latest selection and rejection of a missing release
+or a modified archive. It runs the installed version command on the host's
+native architecture. The `release` flake check builds and exercises its native
+archive on each CI architecture and retains that archive with `SHA256SUMS`.
+The push-only native runtime matrix uses the extracted standalone executable
+with the matching Coopr package and provisioned development shell.
+
+Archive consumers provision Coopr and the host's runtime/network helpers,
+including an OCI runtime such as `crun` and the helpers for their selected
+network backend, such as `netavark`, `aardvark-dns`, Pasta or `slirp4netns`.
+The development shell supplies these executables for acceptance. The host also
+needs the rootless prerequisites described in [security and runtime](guides/security.md).
+Release scope, version and publication require review before distribution.
+
 ## Mount and environment qualification
 
 Changes to mounted inputs or inline image environments need both schema/lowering
@@ -131,7 +159,7 @@ runtime support.
 
 ## Scope and dependencies
 
-Stoke imports Coopr’s public `api` and `client` Go packages. The [engine guide](guides/coopr-api.md) records the SDK revision and matching `0.6.0` executable. Select a source-matched binary for runtime checks. Coopr owns execution and its public API. See [the boundary decision](development/coopr-boundary.md).
+Stoke imports Coopr’s public `api` and `client` Go packages. The [engine guide](guides/coopr-api.md) records the SDK revision and matching executable. Select a source-matched binary for runtime checks. Coopr owns execution and its public API. See [the boundary decision](development/coopr-boundary.md).
 
 Keep workflow semantics separate from container execution. Add tests for graph selection, schema errors, cache policy, artifact resolution and error handling as behavior changes. Documentation examples should match checked-in executable fixtures where possible. Keep planned features explicit and avoid hosted release/install claims until publication is authorized.
 

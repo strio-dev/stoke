@@ -206,22 +206,22 @@ func TestCIRegistryCacheInputInvalidationWithCoopr(t *testing.T) {
 	}
 	set(baseOne, "one", "/work-one")
 	cold, coldLog := f.run("inputs-cold", caller, workflow, []string{"--cache-to", cache}, true)
-	f.requireMarkers(coldLog, []string{"CI_BASE_RAN", "CI_CONFIG_RAN"}, true)
+	f.requireMarkers(coldLog, []string{"[resolved] CI_BASE_RAN", "[configured] CI_CONFIG_RAN"}, true)
 	f.requireFile(cold, "resolved", "resolved-result", "base-one\n")
 	f.requireFile(cold, "configured", "config-result", "one|/work-one\n")
 	warm, warmLog := f.run("inputs-warm", caller, workflow, []string{"--cache-from", cache}, true)
-	f.requireMarkers(warmLog, []string{"CI_BASE_RAN", "CI_CONFIG_RAN"}, false)
+	f.requireMarkers(warmLog, []string{"[resolved] CI_BASE_RAN", "[configured] CI_CONFIG_RAN"}, false)
 	f.requireHits(warm, "resolved", "configured")
 	f.checks = append(f.checks, "digest-pinned-base-and-configuration-restore-in-independent-store")
 	set(baseOne, "two", "/work-one")
 	envChanged, envLog := f.run("changed-environment", caller, workflow, []string{"--cache-from", cache}, true)
-	f.requireMarkers(envLog, []string{"CI_BASE_RAN"}, false)
-	f.requireMarkers(envLog, []string{"CI_CONFIG_RAN"}, true)
+	f.requireMarkers(envLog, []string{"[resolved] CI_BASE_RAN"}, false)
+	f.requireMarkers(envLog, []string{"[configured] CI_CONFIG_RAN"}, true)
 	f.requireFile(envChanged, "configured", "config-result", "two|/work-one\n")
 	set(baseOne, "one", "/work-two")
 	workdirChanged, workdirLog := f.run("changed-workdir", caller, workflow, []string{"--cache-from", cache}, true)
-	f.requireMarkers(workdirLog, []string{"CI_BASE_RAN"}, false)
-	f.requireMarkers(workdirLog, []string{"CI_CONFIG_RAN"}, true)
+	f.requireMarkers(workdirLog, []string{"[resolved] CI_BASE_RAN"}, false)
+	f.requireMarkers(workdirLog, []string{"[configured] CI_CONFIG_RAN"}, true)
 	f.requireFile(workdirChanged, "configured", "config-result", "one|/work-two\n")
 	f.checks = append(f.checks, "environment-and-workdir-change-invalidate-only-relevant-execution")
 	baseTwo := f.pushBaseImage("base", map[string][]byte{"bin/busybox": f.read(os.Getenv("STOKE_SMOKE_BUSYBOX")), "base-value": []byte("base-two\n")}, true)
@@ -230,14 +230,14 @@ func TestCIRegistryCacheInputInvalidationWithCoopr(t *testing.T) {
 	}
 	set(baseTwo, "one", "/work-one")
 	baseChanged, baseLog := f.run("changed-base-digest", caller, workflow, []string{"--cache-from", cache}, true)
-	f.requireMarkers(baseLog, []string{"CI_BASE_RAN", "CI_CONFIG_RAN"}, true)
+	f.requireMarkers(baseLog, []string{"[resolved] CI_BASE_RAN", "[configured] CI_CONFIG_RAN"}, true)
 	f.requireFile(baseChanged, "resolved", "resolved-result", "base-two\n")
 	f.checks = append(f.checks, "resolved-image-digest-and-content-change-invalidate")
 	// The mutable name now selects baseTwo. A fresh runner must resolve it and
 	// cannot claim baseOne's identity simply because its authored tag is equal.
 	set(f.registry+"/base:fixture", "one", "/work-one")
 	mutable, mutableLog := f.run("mutable-tag-resolution", caller, workflow, []string{"--cache-from", cache}, true)
-	f.requireMarkers(mutableLog, []string{"CI_BASE_RAN", "CI_CONFIG_RAN"}, true)
+	f.requireMarkers(mutableLog, []string{"[resolved] CI_BASE_RAN", "[configured] CI_CONFIG_RAN"}, true)
 	f.requireFile(mutable, "resolved", "resolved-result", "base-two\n")
 	f.write(filepath.Join(f.work, "resolved-bases.json"), f.encode(map[string]any{"first": baseOne, "second": baseTwo, "mutableName": f.registry + "/base:fixture", "selectedContent": "base-two\n"}), 0600)
 	f.checks = append(f.checks, "mutable-tag-is-resolved-again-on-an-independent-invocation")
@@ -269,7 +269,7 @@ func TestCIRegistryCacheInputInvalidationWithCoopr(t *testing.T) {
 	}}), 0600)
 	for _, label := range []string{"effects-cold", "effects-warm"} {
 		report, log := f.run(label, caller, workflow, []string{"--cache-from", cache, "--cache-to", cache}, true)
-		f.requireMarkers(log, []string{"CI_LIVE_RAN", "CI_SNAPSHOT_RAN", "CI_EMPTY_VOLUME_RAN"}, true)
+		f.requireMarkers(log, []string{"[live] CI_LIVE_RAN", "[snapshot] CI_SNAPSHOT_RAN", "[volume] CI_EMPTY_VOLUME_RAN"}, true)
 		f.requireFile(report, "snapshot", "snapshot-result", "generated")
 		f.requireFile(report, "volume", "volume-result", "empty")
 		if _, err := os.Stat(filepath.Join(caller, "generated")); !os.IsNotExist(err) {
@@ -287,7 +287,7 @@ func TestCIRegistryCacheInputInvalidationWithCoopr(t *testing.T) {
 	dead.Close()
 	set(baseOne, "one", "/work-one")
 	uncached, unavailableLog := f.run("unavailable-read-cache", caller, workflow, []string{"--cache-from", deadRepository}, true)
-	f.requireMarkers(unavailableLog, []string{"CI_BASE_RAN", "CI_CONFIG_RAN"}, true)
+	f.requireMarkers(unavailableLog, []string{"[resolved] CI_BASE_RAN", "[configured] CI_CONFIG_RAN"}, true)
 	f.requireFile(uncached, "resolved", "resolved-result", "base-one\n")
 	f.checks = append(f.checks, "unavailable-read-cache-rebuilds-from-declared-inputs")
 }
@@ -308,10 +308,10 @@ func TestCIRegistryCacheOptionalImageHistoryWithCoopr(t *testing.T) {
 	}}), 0600)
 	cache := f.registry + "/cache/optional-history"
 	cold, coldLog := f.run("history-absent-cold", caller, workflow, []string{"--cache-to", cache}, true)
-	f.requireMarkers(coldLog, []string{"CI_OPTIONAL_HISTORY_RAN"}, true)
+	f.requireMarkers(coldLog, []string{"[resolved] CI_OPTIONAL_HISTORY_RAN"}, true)
 	f.requireFile(cold, "resolved", "resolved-result", "optional-history\n")
 	warm, warmLog := f.run("history-absent-warm", caller, workflow, []string{"--cache-from", cache}, true)
-	f.requireMarkers(warmLog, []string{"CI_OPTIONAL_HISTORY_RAN"}, false)
+	f.requireMarkers(warmLog, []string{"[resolved] CI_OPTIONAL_HISTORY_RAN"}, false)
 	f.requireHits(warm, "resolved")
 	f.requireFile(warm, "resolved", "resolved-result", "optional-history\n")
 	f.checks = append(f.checks, "optional-absent-image-history-registry-restoration")
@@ -395,7 +395,7 @@ func TestCIRegistryMutableResolutionScopeWithCoopr(t *testing.T) {
 		f.reports[label+"-resolution"] = report.Directory
 		f.requireFile(report, "first", "selection", "before\n")
 		f.requireFile(report, "second", "selection", "before\n")
-		f.requireMarkers(stderr.Bytes(), []string{"CI_RESOLUTION_FIRST_RAN", "CI_RESOLUTION_SECOND_RAN"}, true)
+		f.requireMarkers(stderr.Bytes(), []string{"[first] CI_RESOLUTION_FIRST_RAN", "[second] CI_RESOLUTION_SECOND_RAN"}, true)
 		// Keep only the second task's work for the fresh-store control. This is
 		// an independent invocation, not a fabricated success for the first gate.
 		f.write(workflow, f.encode(map[string]any{"version": 1, "tasks": map[string]any{
@@ -407,7 +407,7 @@ func TestCIRegistryMutableResolutionScopeWithCoopr(t *testing.T) {
 			expected = "before\n"
 		}
 		f.requireFile(fresh, "fresh", "selection", expected)
-		f.requireMarkers(freshLog, []string{"CI_RESOLUTION_FRESH_RAN"}, true)
+		f.requireMarkers(freshLog, []string{"[fresh] CI_RESOLUTION_FRESH_RAN"}, true)
 		proofs[label] = map[string]any{"authoredSelector": selector, "firstPublished": first, "afterRetag": second, "sharedStoreFirstContent": "before\n", "sharedStoreSecondContent": "before\n", "independentStoreContent": expected, "retagProtocol": "host-owned-fifo-before-second-task-admission"}
 	}
 	f.write(filepath.Join(f.work, "resolution-scope.json"), f.encode(proofs), 0600)
