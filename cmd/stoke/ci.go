@@ -55,7 +55,7 @@ func runCI(ctx context.Context, args []string, out, errOut io.Writer) int {
 	if command == "plan" || command == "generate" {
 		fs.StringVar(&config.Workflow, "f", "stoke.yaml", "local workflow path, relative to the repository root")
 		fs.StringVar(&config.Context, "context", "", "checkout-relative input directory (default: workflow directory)")
-		fs.Func("co-locate", "explicitly keep this data-connected component in one invocation (repeatable)", func(task string) error {
+		fs.Func("co-locate", "explicitly keep this data-connected component and publication prerequisites in one invocation (repeatable)", func(task string) error {
 			config.CoLocate = append(config.CoLocate, task)
 			return nil
 		})

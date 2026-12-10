@@ -142,7 +142,11 @@ is for isolated template or workflow registry fixtures.
 `run --ci` uses the same workflow inputs and execution options as `run`.
 It requires explicit task selections and fails if external data prerequisites
 cannot be restored from the normal Coopr cache. The caller handles gates that
-only require success.
+only require success, except for publication: a publication task requires
+all transitive authored data and success prerequisites in the same explicit
+selection. Generate these stages with `--co-locate` on the publication task.
+Keep fresh tests (`cache: false`) in that stage so they gate the same result
+that is published; provider approval remains separate.
 
 In CI mode, a literal image job with `cache: false` and no requested rootfs
 does not export an OCI layout or digest if the resolved workflow uses it only

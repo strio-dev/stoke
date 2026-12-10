@@ -80,7 +80,8 @@ STOKE_CACHE_FROM or STOKE_CACHE_TO, then root YAML, then local-only defaults.
 An empty flag or variable clears its direction.
 
 --ci needs explicit targets. Image prerequisites outside the selection must
-restore from cache. The caller supplies ordering and success gates.
+restore from cache. The caller supplies ordering and success gates. For
+publication, select all authored data prerequisites and success gates together.
 
 Options:`
 

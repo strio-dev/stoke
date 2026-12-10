@@ -58,7 +58,7 @@ platform-integration: build
 
 # Verify the checked-in composite actions for the handwritten CI example.
 ci-check: build
-    cd examples/ci/flat && ../../../result-stoke/bin/stoke ci generate --check
+    cd examples/ci/flat && ../../../result-stoke/bin/stoke ci generate --check --co-locate publish
 
 # Ordinary registry cache reuse across independent invocations.
 ci-integration: build

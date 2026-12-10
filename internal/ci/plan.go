@@ -122,6 +122,8 @@ func Build(w *workflow.Workflow, config Config) (*Plan, error) {
 	union := newPartition(len(nodes))
 	forced := map[int]bool{}
 	// Only an explicit request contracts authored data-connected stages.
+	// Publication also connects its authored success gates: tests and the
+	// exact artifact they gate must execute in the publication invocation.
 	adjacent := make([][]int, len(nodes))
 	for gi, group := range nodes {
 		for _, job := range group.Jobs {
@@ -132,6 +134,17 @@ func Build(w *workflow.Workflow, config Config) (*Plan, error) {
 				}
 				adjacent[gi] = append(adjacent[gi], predecessor)
 				adjacent[predecessor] = append(adjacent[predecessor], gi)
+			}
+			if job.Definition.Publish != nil {
+				prerequisites, err := runner.PublicationPrerequisites(expanded, job.Name)
+				if err != nil {
+					return nil, err
+				}
+				for _, name := range prerequisites {
+					predecessor := concrete[name]
+					adjacent[gi] = append(adjacent[gi], predecessor)
+					adjacent[predecessor] = append(adjacent[predecessor], gi)
+				}
 			}
 		}
 	}

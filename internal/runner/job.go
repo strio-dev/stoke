@@ -162,6 +162,20 @@ func projectCI(expanded *workflow.ExecutionPlan, execute []string, noCache bool)
 		}
 		included[name] = true
 	}
+	for _, name := range execute {
+		if jobs[name].Definition.Publish == nil {
+			continue
+		}
+		prerequisites, err := PublicationPrerequisites(expanded, name)
+		if err != nil {
+			return nil, nil, err
+		}
+		for _, prerequisite := range prerequisites {
+			if !included[prerequisite] {
+				return nil, nil, fmt.Errorf("CI publication %q requires prerequisite %q in the same invocation; use --co-locate %s to publish the artifact checked by its success gates", name, prerequisite, jobs[name].Task)
+			}
+		}
+	}
 	for i := 0; i < len(queue); i++ {
 		job := jobs[queue[i]]
 		if err := portableJobPaths(job.Definition); err != nil {
@@ -199,6 +213,59 @@ func projectCI(expanded *workflow.ExecutionPlan, execute []string, noCache bool)
 		}
 	}
 	return projection, restore, nil
+}
+
+// PublicationPrerequisites returns every concrete data producer and success
+// gate needed by a publication. Keeping this closure in one invocation binds
+// publication and its checks to the same execution's producer results.
+func PublicationPrerequisites(plan *workflow.ExecutionPlan, publication string) ([]string, error) {
+	if plan == nil {
+		return nil, errors.New("publication prerequisites require an execution plan")
+	}
+	jobs, _ := indexCIJobs(plan)
+	job, exists := jobs[publication]
+	if !exists || job.Definition.Publish == nil {
+		return nil, fmt.Errorf("unknown CI publication %q", publication)
+	}
+	groups := map[string][]workflow.Job{}
+	for _, group := range plan.Groups {
+		groups[group.Name] = group.Jobs
+	}
+	seen := map[string]bool{publication: true}
+	queue := []string{publication}
+	add := func(name string) error {
+		if _, exists := jobs[name]; !exists {
+			return fmt.Errorf("CI publication %q has unknown prerequisite %q", publication, name)
+		}
+		if !seen[name] {
+			seen[name] = true
+			queue = append(queue, name)
+		}
+		return nil
+	}
+	for i := 0; i < len(queue); i++ {
+		task := jobs[queue[i]].Definition
+		for _, name := range task.Needs {
+			if group, exists := groups[name]; exists {
+				for _, prerequisite := range group {
+					if err := add(prerequisite.Name); err != nil {
+						return nil, err
+					}
+				}
+			} else if err := add(name); err != nil {
+				return nil, err
+			}
+		}
+		task.Needs = nil
+		for _, name := range task.Dependencies() {
+			if err := add(name); err != nil {
+				return nil, err
+			}
+		}
+	}
+	prerequisites := queue[1:]
+	slices.Sort(prerequisites)
+	return prerequisites, nil
 }
 
 // Every stage derives logical output demand from the authored graph without
