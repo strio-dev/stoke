@@ -2,6 +2,9 @@ package main
 
 import (
 	"bytes"
+	"context"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -226,3 +229,51 @@ tasks:
 		t.Fatal("selection rewrote repository configuration")
 	}
 }
+
+// Exercise a normal temporary-tree removal failure after planning has finished.
+func TestCIPlanReportsInputCleanupFailure(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("permission-error fixture requires an ordinary user")
+	}
+	for _, failWrite := range []bool{false, true} {
+		t.Run(fmt.Sprintf("write-failure=%t", failWrite), func(t *testing.T) {
+			executionCleanupFixture(t)
+			var directories []string
+			t.Cleanup(func() {
+				for _, directory := range directories {
+					_ = os.Chmod(filepath.Join(directory, "defs"), 0700)
+					_ = os.RemoveAll(directory)
+				}
+			})
+			writeErr := errors.New("fixture output unavailable")
+			out := ciOutputFunc(func(data []byte) (int, error) {
+				var err error
+				directories, err = filepath.Glob(filepath.Join(os.TempDir(), "stoke-component-*"))
+				if err != nil || len(directories) == 0 {
+					t.Fatalf("no loaded component tree: %v (%v)", directories, err)
+				}
+				for _, directory := range directories {
+					if err := os.Chmod(filepath.Join(directory, "defs"), 0); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if failWrite {
+					return 0, writeErr
+				}
+				return len(data), nil
+			})
+			var diagnostics bytes.Buffer
+			code := runCI(context.Background(), []string{"plan", "--context", "caller"}, out, &diagnostics)
+			if code != 1 || !strings.Contains(diagnostics.String(), "permission denied") {
+				t.Fatalf("cleanup failure lost: exit=%d stderr=%s", code, &diagnostics)
+			}
+			if failWrite && !strings.Contains(diagnostics.String(), writeErr.Error()) {
+				t.Fatalf("output failure lost: %s", &diagnostics)
+			}
+		})
+	}
+}
+
+type ciOutputFunc func([]byte) (int, error)
+
+func (write ciOutputFunc) Write(data []byte) (int, error) { return write(data) }

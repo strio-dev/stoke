@@ -141,8 +141,9 @@ other tasks.
 
 ## Runtime and release requirements
 
-Use Coopr `0.6.0` on PATH, or select it through `STOKE_COOPR_BINARY` or
-`--coopr-binary`. An environment with [mounts](mounts.md) additionally requires
+Use the matching Coopr executable described in [engine selection](coopr-api.md),
+on PATH or selected through `STOKE_COOPR_BINARY` or `--coopr-binary`. An
+environment with [mounts](mounts.md) additionally requires
 `run-mounts`.
 
 The host must support Coopr's rootless container execution, input access and

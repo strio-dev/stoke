@@ -120,6 +120,7 @@ tasks:
   verify:
     from: native
     cache: false
+    outputs: {filesystem: true}
     strategy:
       max-parallel: 2
       matrix: {label: [one, two]}
@@ -188,6 +189,9 @@ tasks:
 			if task.Task == "second" {
 				version, mode = "second", "custom"
 			}
+			if task.Filesystem == "" {
+				t.Fatalf("%s/%s omitted the requested filesystem output", label, task.Name)
+			}
 			want := fmt.Sprintf("%s\n%s\n%s\n", version, mode, task.Matrix["label"])
 			if got := string(read(filepath.Join(task.Filesystem, "selected.txt"))); got != want {
 				t.Fatalf("%s/%s inputs leaked: got %q want %q", label, task.Name, got, want)
@@ -213,20 +217,25 @@ tasks:
 		t.Fatalf("%s literal prerequisite missing", invocation)
 		return nil
 	}
-	executed := func(log []byte, kind, version string) bool {
-		marker := []byte("STOKE_INPUT_" + kind + "_EXECUTED_" + version)
-		for line := range bytes.SplitSeq(log, []byte("\n")) {
-			if bytes.Equal(line, marker) {
-				return true
+	executed := func(report ociRuntimeReport, log []byte, invocation, kind, version string) bool {
+		t.Helper()
+		suffix := "--native"
+		if kind == "LITERAL" {
+			suffix = "--cached"
+		}
+		for _, task := range report.Tasks {
+			if strings.HasPrefix(task.Task, invocation+"--") && strings.HasSuffix(task.Task, suffix) {
+				return mountsRuntimeExecuted(log, "["+task.Name+"] STOKE_INPUT_"+kind+"_EXECUTED_"+version)
 			}
 		}
+		t.Fatalf("%s %s prerequisite missing", invocation, kind)
 		return false
 	}
 	writeRoot("first")
 	cold, coldLog := run("cold", "first")
 	for _, version := range []string{"first", "second"} {
 		for _, kind := range []string{"NATIVE", "LITERAL"} {
-			if !executed(coldLog, kind, version) {
+			if !executed(cold, coldLog, version, kind, version) {
 				t.Fatalf("cold %s/%s RUN did not execute", kind, version)
 			}
 		}
@@ -238,7 +247,7 @@ tasks:
 	}
 	for _, version := range []string{"first", "second"} {
 		for _, kind := range []string{"NATIVE", "LITERAL"} {
-			if executed(warmLog, kind, version) {
+			if executed(warm, warmLog, version, kind, version) {
 				t.Fatalf("unchanged %s/%s RUN executed instead of reusing cache", kind, version)
 			}
 		}
@@ -253,10 +262,10 @@ tasks:
 	writeRoot("changed")
 	changed, changedLog := run("changed-first", "changed")
 	for _, kind := range []string{"NATIVE", "LITERAL"} {
-		if !executed(changedLog, kind, "changed") {
+		if !executed(changed, changedLog, "first", kind, "changed") {
 			t.Fatalf("changed first %s RUN did not invalidate", kind)
 		}
-		if executed(changedLog, kind, "second") {
+		if executed(changed, changedLog, "second", kind, "second") {
 			t.Fatalf("unchanged second %s RUN was invalidated by its sibling input", kind)
 		}
 	}

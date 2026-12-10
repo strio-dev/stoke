@@ -37,3 +37,30 @@ func TestRootInputFlags(t *testing.T) {
 		})
 	}
 }
+
+func TestInputFlagsShareValidationAcrossCommands(t *testing.T) {
+	t.Chdir(t.TempDir())
+	writeCIFile(t, "stoke.yaml", "version: 1\ninputs: {value: {required: true}}\ntasks: {build: {image: scratch, env: {VALUE: {input: value}}}}\n")
+	for _, command := range [][]string{{"check"}, {"plan"}, {"ci", "plan"}, {"ci", "generate", "github"}} {
+		for _, tc := range []struct {
+			name  string
+			flags []string
+			code  int
+			want  string
+		}{
+			{"literal", []string{"--input", "value=a=b"}, 0, ""},
+			{"empty-value", []string{"--input", "value="}, 0, ""},
+			{"missing-separator", []string{"--input", "value"}, 2, "input requires NAME=VALUE"},
+			{"empty-name", []string{"--input", "=value"}, 2, "input requires NAME=VALUE"},
+			{"duplicate", []string{"--input", "value=a", "--input", "value=b"}, 2, `duplicate input "value"`},
+		} {
+			t.Run(strings.Join(command, "/")+"/"+tc.name, func(t *testing.T) {
+				args := append(append([]string{}, command...), tc.flags...)
+				code, _, diagnostics := invokeCI(args)
+				if code != tc.code || !strings.Contains(diagnostics, tc.want) {
+					t.Fatalf("exit=%d diagnostics=%s", code, diagnostics)
+				}
+			})
+		}
+	}
+}

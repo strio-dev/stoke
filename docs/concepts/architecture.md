@@ -74,7 +74,9 @@ Stoke adds no second execution-cache format. These repositories are
 optional accelerators, separate from workflow imports, Bale dependency records
 and final artifact publication. Generated CI uses native success gates and groups data-connected tasks within one invocation. See [caching](../guides/caching.md) and [CI generation](../guides/ci-generation.md).
 
-Coopr `0.6.0` provides the service and the SDK revision used by Stoke. The [engine guide](../guides/coopr-api.md) records the release source and executable selection.
+Stoke selects Coopr’s public API and client SDK at an immutable source revision.
+The [engine guide](../guides/coopr-api.md) records that revision and matching
+executable selection.
 
 The YAML schema exposes these build and publication operations without choosing a new Stoke grammar for native definitions: Coopr owns its definition language. `stoke publish` publishes reusable YAML definitions; a YAML `publish` task transfers built images/components. Optional `assets` travel with their owning workflow artifact. Caller context remains separate: literal COPY selects package files with `scope: component`, native definitions use `files-from: component`, and native COPY addresses the reserved `stoke-assets` context. See [packaged component files](../guides/packaged-components.md).
 

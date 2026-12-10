@@ -1,6 +1,6 @@
 let
   stoke = builtins.getFlake ("path:" + builtins.getEnv "GITHUB_WORKSPACE");
-  cooprBase = builtins.getFlake "github:strio-dev/coopr/8a9a12c29263965309b10943faf417197b39698f";
+  cooprBase = builtins.getFlake "github:strio-dev/coopr/488122defee3314d0cf437385f5e29d2636346e1";
   system = builtins.getEnv "TOOLS_SYSTEM";
   tracePath = builtins.getEnv "COOPR_TRACE_PATCH";
   tracePatch = builtins.toFile "coopr-perf-trace.patch" (

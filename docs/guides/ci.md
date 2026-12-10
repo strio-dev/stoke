@@ -123,7 +123,8 @@ supply both options to read and update the cache. Both options are repeatable.
 The host CI still owns the job, credentials and machine allocation; Stoke passes
 cache repositories to Coopr within the invocation.
 
-Use Coopr `0.6.0` for the `registry-cache` API capability. Identical pathnames on two machines do not share a
+Select the matching Coopr executable in [engine selection](coopr-api.md) for
+registry-cache operations. Identical pathnames on two machines do not share a
 local cache; the registry repository supplies the common data in this example.
 Coopr still matches tracked inputs, platform and execution settings before reuse.
 See [registry cache transport](caching.md#share-results-through-an-oci-registry)
@@ -167,7 +168,8 @@ are different inputs; these example pins do not add a global resolution lock.
 For a matrix task, invoke its logical task name once; Stoke schedules its variants within the runner. This does not request additional CI machines or turn an architecture label into cross-architecture execution. See [task matrices](matrices.md).
 
 Native Coopr definition tasks use the same runner and an explicit caller
-context. Install Coopr `0.6.0` on that runner. Use the component file scope when
+context. Select the matching [Coopr executable](coopr-api.md) on that runner.
+Use the component file scope when
 selecting declared helpers and definitions from a template. A separate trusted
 CI job can select a YAML publication target after its required gates. Running
 without targets uses the optional `default-run` group, or selects every root

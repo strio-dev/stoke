@@ -147,6 +147,110 @@ func TestImportLimits(t *testing.T) {
 	})
 }
 
+func TestSharedLibraryDeclarationsCountOnce(t *testing.T) {
+	for _, localImports := range []bool{false, true} {
+		t.Run(fmt.Sprintf("local=%t", localImports), func(t *testing.T) {
+			root := t.TempDir()
+			documents := map[string]*artifact.Document{}
+			reference := func(name string) string {
+				if localImports {
+					return "./" + name + ".yaml"
+				}
+				return pin(name)
+			}
+			add := func(name, data string) {
+				if localImports {
+					localImportFile(t, root, name+".yaml", data)
+				} else {
+					documents[reference(name)] = &artifact.Document{Data: []byte(data)}
+				}
+			}
+			library := "version: 1\ninputs: {value: {required: true}}\ntasks:\n"
+			for n := range 64 {
+				library += fmt.Sprintf("  task%d: {image: scratch, env: {VALUE: {input: value}}}\n", n)
+			}
+			add("library", library)
+			imports, tasks := "", ""
+			for n := range 16 {
+				name := fmt.Sprintf("wrapper%d", n)
+				add(name, "version: 1\ninputs: {value: {required: true}}\nimports: {shared: "+reference("library")+"}\ntasks: {run: {uses: shared/task0, with: {value: {input: value}}}}\n")
+				imports += fmt.Sprintf("  %s: %s\n", name, reference(name))
+				tasks += fmt.Sprintf("  call%d: {uses: %s/run, with: {value: value%d}}\n", n, name, n)
+			}
+			file := localImportFile(t, root, "stoke.yaml", "version: 1\nimports:\n"+imports+"tasks:\n"+tasks)
+			result, err := loader(documents).Load(t.Context(), file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			closeLoaded(t, result)
+			if len(result.Workflow.Tasks) != 16 || len(result.Targets) != 16 {
+				t.Fatalf("shared declarations emitted uncalled tasks: %v", sortedKeys(result.Workflow.Tasks))
+			}
+			for n := range 16 {
+				task := result.Workflow.Tasks[fmt.Sprintf("call%d", n)]
+				if got := *task.Env["VALUE"].Value; got != fmt.Sprintf("value%d", n) {
+					t.Fatalf("invocation %d received %q", n, got)
+				}
+			}
+			*result.Workflow.Tasks["call0"].Env["VALUE"].Value = "changed"
+			if got := *result.Workflow.Tasks["call1"].Env["VALUE"].Value; got != "value1" {
+				t.Fatalf("shared definitions aliased invocation values: %q", got)
+			}
+		})
+	}
+}
+
+func TestSharedImportAliasesCountOneDocument(t *testing.T) {
+	ref := pin("shared")
+	root := "version: 1\ntasks: {run: {image: scratch}}\nimports:\n"
+	for n := range 64 {
+		root += fmt.Sprintf("  alias%d: %s\n", n, ref)
+	}
+	result, err := loader(map[string]*artifact.Document{
+		ref: {Data: []byte("version: 1\ntasks: {run: {image: scratch}}\n")},
+	}).Load(t.Context(), local(t, root))
+	if err != nil {
+		t.Fatal(err)
+	}
+	closeLoaded(t, result)
+}
+
+func TestDistinctImportsRetainDeclarationLimit(t *testing.T) {
+	documents := map[string]*artifact.Document{}
+	root := "version: 1\ntasks: {run: {image: scratch}}\nimports:\n"
+	for n := range 16 {
+		ref := pin(fmt.Sprintf("library%d", n))
+		root += fmt.Sprintf("  library%d: %s\n", n, ref)
+		data := "version: 1\ntasks:\n"
+		for task := range 64 {
+			data += fmt.Sprintf("  task%d: {image: scratch}\n", task)
+		}
+		documents[ref] = &artifact.Document{Data: []byte(data)}
+	}
+	_, err := loader(documents).Load(t.Context(), local(t, root))
+	if err == nil || !strings.Contains(err.Error(), "declarations exceed 1024") {
+		t.Fatalf("distinct declaration limit lost: %v", err)
+	}
+}
+
+func TestSharedImportsRetainPathDepthLimit(t *testing.T) {
+	documents := map[string]*artifact.Document{}
+	// Load the two-document shared tail first, then reach it through a longer
+	// path. Reusing the tail still has to account for its nested import depth.
+	for n := range 17 {
+		data := "version: 1\ntasks: {run: {image: scratch}}\n"
+		if n+1 < 17 {
+			data += "imports: {next: " + pin(fmt.Sprint(n+1)) + "}\n"
+		}
+		documents[pin(fmt.Sprint(n))] = &artifact.Document{Data: []byte(data)}
+	}
+	root := "version: 1\nimports: {a_shared: " + pin("15") + ", z_long: " + pin("0") + "}\ntasks: {run: {image: scratch}}\n"
+	_, err := loader(documents).Load(t.Context(), local(t, root))
+	if err == nil || !strings.Contains(err.Error(), "depth") {
+		t.Fatalf("cached shared import bypassed depth limit: %v", err)
+	}
+}
+
 func TestDependencies(t *testing.T) {
 	w := &workflow.Workflow{Imports: map[string]string{"tool": pin("tool")}, Tasks: map[string]workflow.Task{"a": {Image: "scratch"}, "b": {Image: "oci:/tmp/image"}, "c": {Image: "registry.test/base:v1"}, "d": {Image: "registry.test/base:v1"}}}
 	if got := Dependencies(w); !reflect.DeepEqual(got, []string{"registry.test/base:v1", pin("tool")}) {

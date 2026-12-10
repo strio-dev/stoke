@@ -643,6 +643,9 @@ func executeJob(ctx context.Context, job workflow.Job, options Options, dir, out
 			}
 		}
 	}
+	if restore && err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) && !errors.Is(err, coopr.ErrCleanupFailed) {
+		err = &CIRestoreError{Producer: job.Name, Err: err}
+	}
 	logErr := flushLogs()
 	if options.Stderr != nil && err == nil && result.CacheAvailable {
 		_, _ = fmt.Fprintf(options.Stderr, "    %s: cache hits=%d misses=%d stored=%d skipped=%d errors=%d\n", job.Name, result.Cache.Hits, result.Cache.Misses, result.Cache.Stored, result.Cache.Skipped, result.Cache.Errors)

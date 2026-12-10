@@ -124,4 +124,5 @@ This retrieves one package. Imported Stoke packages and OCI Coopr components rem
 
 The OCI workflow manifest has one YAML layer followed by deterministic file layers. Layer paths, sizes, digests, modes and the YAML allowlist are checked before materialization. Bale copies those layers as part of the root graph and carries declared imports, images and typed native `ref` dependencies with its public metadata. Use the delivered workflow reference after relocation; a raw graph copy without dependency capture and destination records does not establish equivalent reference resolution.
 
-These operations use the selected Coopr executable. Use Coopr `0.6.0` for the service capabilities described in the [engine guide](coopr-api.md).
+These operations use the matching Coopr executable and service capabilities
+described in the [engine guide](coopr-api.md).

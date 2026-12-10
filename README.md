@@ -4,14 +4,17 @@ Stoke is a portable workflow and build tool. Define container builds, tests and 
 
 Stoke uses a workflow-scoped Coopr executable for container execution and caching, and OCI artifacts for reusable task definitions. It does not require a Strio service or a persistent execution daemon. This first implementation runs on Linux; ready tasks and matrix variants can overlap within the invocation, with dependencies as success gates. See [running inside existing CI](docs/guides/ci.md).
 
-Install Stoke on Linux.
+Build Stoke on Linux from a source checkout with Nix.
 
 ```sh
-curl -fsSL https://stoke.strio.dev/install.sh | sh
+nix build --no-update-lock-file path:.#stoke --out-link result-stoke
+export PATH="$PWD/result-stoke/bin:$PATH"
 stoke version
 ```
 
-Follow [getting started](docs/getting-started.md) to prepare container execution and run a first workflow.
+The first release is being prepared. Follow [getting started](docs/getting-started.md)
+to build the matching Coopr executable, prepare container execution and run a first
+workflow.
 
 - [First workflow](docs/tutorials/first-workflow.md)
 - [Workflow YAML](docs/reference/workflow.md)

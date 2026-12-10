@@ -333,7 +333,7 @@ from "scratch" {
 	}
 	remoteRoot := "oci://" + locations[rootReference]
 	cold, coldLog := run("cold", remoteRoot, "module-v1")
-	if !bytes.Contains(coldLog, []byte("STOKE_MODULE_CACHED_EXECUTED")) || !bytes.Contains(coldLog, []byte("STOKE_MODULE_NATIVE_EXECUTED")) {
+	if !mountsRuntimeExecuted(coldLog, "[run--library--cached] STOKE_MODULE_CACHED_EXECUTED") || !mountsRuntimeExecuted(coldLog, "[run--library--native] STOKE_MODULE_NATIVE_EXECUTED") {
 		t.Fatal("cold fixture did not execute literal and native helper")
 	}
 	checks = append(checks, "native-and-literal-packaged-helpers-with-separate-caller-input")
@@ -341,10 +341,10 @@ from "scratch" {
 	if cold.Directory == warm.Directory {
 		t.Fatal("warm run reused native run directory")
 	}
-	if bytes.Contains(warmLog, []byte("STOKE_MODULE_CACHED_EXECUTED")) {
+	if mountsRuntimeExecuted(warmLog, "[run--library--cached] STOKE_MODULE_CACHED_EXECUTED") {
 		t.Fatal("rematerialized component files missed controlled literal cache")
 	}
-	if bytes.Contains(warmLog, []byte("STOKE_MODULE_NATIVE_EXECUTED")) {
+	if mountsRuntimeExecuted(warmLog, "[run--library--native] STOKE_MODULE_NATIVE_EXECUTED") {
 		t.Fatal("rematerialized component files missed controlled native RUN cache")
 	}
 	var cachedHits int
@@ -379,7 +379,7 @@ from "scratch" {
 	stdout, _ = command("publish-changed", []string{"publish", "--plain-http", "-f", changedYAML, destinationHost + "/changed:stable"}, os.Environ())
 	changedReference := strings.TrimSpace(string(stdout))
 	_, changedLog := run("changed-bytes", "oci://"+changedReference, "module-v2")
-	if !bytes.Contains(changedLog, []byte("STOKE_MODULE_CACHED_EXECUTED")) {
+	if !mountsRuntimeExecuted(changedLog, "[cached] STOKE_MODULE_CACHED_EXECUTED") {
 		t.Fatal("changed packaged bytes did not invalidate controlled cache")
 	}
 	checks = append(checks, "changed-asset-bytes-invalidate-cache")
@@ -389,7 +389,7 @@ from "scratch" {
 	stdout, _ = command("publish-mode", []string{"publish", "--plain-http", "-f", changedYAML, destinationHost + "/changed:mode"}, os.Environ())
 	modeReference := strings.TrimSpace(string(stdout))
 	modeReport, modeLog := run("changed-mode", "oci://"+modeReference, "module-v2")
-	if !bytes.Contains(modeLog, []byte("STOKE_MODULE_CACHED_EXECUTED")) {
+	if !mountsRuntimeExecuted(modeLog, "[cached] STOKE_MODULE_CACHED_EXECUTED") {
 		t.Fatal("changed packaged mode did not invalidate controlled cache")
 	}
 	for _, task := range modeReport.Tasks {

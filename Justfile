@@ -3,6 +3,14 @@ set default-list
 build:
     nix build --no-update-lock-file path:.#stoke --out-link result-stoke
 
+# Build both Linux archives locally for review; output must be a new directory.
+release-build version output:
+    nix develop --no-update-lock-file path:. -c python3 scripts/release.py {{ quote(version) }} {{ quote(output) }}
+
+# Exercise real archive contents and installer checksum rejection locally.
+release-check output version:
+    nix develop --no-update-lock-file path:. -c python3 scripts/tests/test_release.py {{ quote(output) }} {{ quote(version) }}
+
 test:
     nix develop --no-update-lock-file path:. -c go test -short ./...
 

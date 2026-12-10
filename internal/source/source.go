@@ -146,7 +146,11 @@ func (l Loader) Load(ctx context.Context, location string) (_ *Result, retErr er
 	}
 	localDocuments := map[string]*artifact.Document{}
 	materialized := map[string]string{}
-	documents := 1
+	validated := map[string]struct {
+		component   *component
+		importDepth int
+	}{}
+	documents := 0
 	declaredTasks := 0
 	var load func(*artifact.Document, string, int) (*component, error)
 	load = func(document *artifact.Document, localDir string, depth int) (*component, error) {
@@ -155,6 +159,16 @@ func (l Loader) Load(ctx context.Context, location string) (_ *Result, retErr er
 		}
 		if depth > 16 {
 			return nil, errors.New("workflow import depth exceeds 16")
+		}
+		if cached, ok := validated[document.Reference]; ok {
+			if depth+cached.importDepth > 16 {
+				return nil, errors.New("workflow import depth exceeds 16")
+			}
+			return cached.component, nil
+		}
+		documents++
+		if documents > 64 {
+			return nil, errors.New("workflow import count exceeds 64")
 		}
 		w, err := workflow.Decode(bytes.NewReader(document.Data))
 		if err != nil {
@@ -192,12 +206,9 @@ func (l Loader) Load(ctx context.Context, location string) (_ *Result, retErr er
 			materialized[document.Reference] = componentDir
 		}
 		c := &component{document: document, workflow: w, directory: componentDir, imports: map[string]*component{}}
+		importDepth := 0
 		for _, alias := range sortedKeys(w.Imports) {
 			authored := w.Imports[alias]
-			documents++
-			if documents > 64 {
-				return nil, errors.New("workflow import count exceeds 64")
-			}
 			var child *artifact.Document
 			var childDir string
 			var keys []string
@@ -257,10 +268,17 @@ func (l Loader) Load(ctx context.Context, location string) (_ *Result, retErr er
 			if err != nil {
 				return nil, fmt.Errorf("import %q: %w", alias, err)
 			}
+			importDepth = max(importDepth, 1+validated[canonical].importDepth)
 		}
 		if err := c.validateCalls(ctx); err != nil {
 			return nil, err
 		}
+		// Cache only complete immutable definitions. Invocation inputs and emitted
+		// tasks remain isolated in newInstance, while depth is checked per path.
+		validated[document.Reference] = struct {
+			component   *component
+			importDepth int
+		}{c, importDepth}
 		return c, nil
 	}
 	root, err := load(document, localDir, 0)

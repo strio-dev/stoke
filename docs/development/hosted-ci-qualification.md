@@ -1,13 +1,46 @@
 # Hosted CI qualification
 
-Hosted qualification uses prebuilt tools images, native GitHub jobs and per-job
-token authentication. Ordinary `.github/workflows/ci.yml` runs flake checks.
-Generator checks, local fixtures and short tests remain separate from actual
-hosted execution and GHCR behavior.
+## Current checks and runtime coverage
+
+`.github/workflows/ci.yml` runs flake checks on native AMD64 and ARM64 for
+pushes to `main` or `initial`, pull requests, and manual dispatch. The checks
+cover builds, short tests, vet, lint, formatting, helpers, workflow validation
+and documentation.
+
+`.github/workflows/stoke-runtime.yml` runs
+`TestCIRegistryCacheRoundTripWithCoopr` and
+`TestCIRegistryGeneratedStagesWithCoopr` inside the packaged tools image for
+same-repository pull requests targeting `initial`. It builds the image from
+the checked-out candidate and uses an isolated local registry. Pushes to
+`initial` run native mounts and registry-cache acceptance on AMD64 and ARM64.
+Those native jobs select the same Coopr source revision as `go.mod`, retain the
+validated standalone archive from `checks.release`, verify its checksum and
+version, and run acceptance with the extracted executable. The provisioned Nix
+development shell supplies host runtime and network helpers. Archive consumers
+also provision these helpers and the host's rootless prerequisites. This
+workflow change awaits hosted execution on its own source revision.
+
+The PR #1 head `2e03a6d450e93a17fe2c825f20f5f8c927372ac4` passed both native
+flake-check jobs in [run 45115318434](https://github.com/strio-dev/stoke/actions/runs/45115318434)
+and the packaged Docker roundtrip in
+[run 45115318436](https://github.com/strio-dev/stoke/actions/runs/45115318436).
+That run covered `TestCIRegistryCacheRoundTripWithCoopr`. The generated-stage
+test was added afterward. The push-only native runtime jobs were skipped for
+that PR event.
+
+Manual dispatch offers `prepare-images`, `cache-reuse` and `engine-compare`
+only in `strio-dev/stoke` on `initial`. Image preparation publishes tools
+images. These scenarios require their own execution and publication approval.
+
+Current generated stages invoke `stoke run --ci` and restore external image
+dependencies from Coopr's ordinary cache. The historical workflows below used
+the earlier exact-result exchange. Their receipts identify the tested source,
+tools and provider behavior for that implementation. Current-stage acceptance
+is described in the [stage qualification checklist](registry-portability.md).
 
 ## Verified hosted results
 
-The full workflows completed successfully on both native architectures:
+The historical full workflows completed successfully on both native architectures:
 
 | Architecture | Frozen application checkout | Workflow run |
 | --- | --- | --- |
@@ -153,7 +186,8 @@ Earlier failures remain evidence for the repairs and profile:
 
 ## Remaining qualification boundaries
 
-Normal native matrix handoff is established by the completed full workflows.
+The historical full workflows established normal native matrix handoff for
+their recorded implementation.
 Selective consumer-only or partial-matrix reruns, omitted-job output retention
 across attempts, secret masking and producer-retry lineage conflicts remain
 unqualified on GitHub. Generated unique output names and local fixtures do not
