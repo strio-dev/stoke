@@ -17,12 +17,14 @@ variant under `.stoke/ci/github/`. Commit the generated directory, including
 its file checksums. Keep your handwritten workflow in `.github/workflows/`.
 The caller owns checkout, runners, credentials, permissions and success gates.
 
-The publish example under `examples/ci/flat/`
-uses authored jobs named `build`, `test`, `release_policy` and `publish`.
-In its native workflow, the policy job uses `needs: test` and `publish` waits
-for the policy job. The test and publish jobs call their stages using local
-`uses:` paths. Configure the example's registry and credentials on the
-caller-provisioned runners.
+The publish example under `examples/ci/flat/` uses authored tasks
+`build`, `test` and `publish`. Generate its release stage with
+`stoke ci generate --co-locate publish` (use the same option with `--check`).
+The native workflow runs its separate `release_policy` approval job before
+the co-located release stage. The fresh test and publication consume the
+same in-run build result; publication cannot restore a producer independently
+after the test. Configure the registry and credentials on the
+caller-provisioned runner.
 
 A stage runs `stoke run --ci TASK`. Coopr restores image inputs from its
 ordinary local or OCI cache. A missing or unusable producer entry fails
@@ -30,6 +32,11 @@ the task without rebuilding the producer. Set a shared `cache-from` and
 `cache-to` for separate stores and use `--co-locate TASK` for producers
 that cannot be restored. Use deterministic builds for reliable reuse across
 jobs. The cache matches build inputs and verifies restored content.
+Publication is stricter: select the publication task and all its transitive
+authored data prerequisites and success gates in the same invocation.
+Use `--co-locate` for the publication task during generation; keep release
+approval outside the stage in the native provider. Mark tests that must run
+fresh with `cache: false`.
 
 ## Choose default task groups
 

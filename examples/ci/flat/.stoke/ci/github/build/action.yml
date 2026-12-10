@@ -10,4 +10,4 @@ runs:
     - shell: sh
       working-directory: ${{ inputs.workspace }}
       run: |
-        stoke run --ci build
+        stoke run --ci build test publish
