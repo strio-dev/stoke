@@ -5,12 +5,76 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
 
 	"github.com/strio-dev/stoke/internal/ci"
 )
+
+func TestExpandedImportTaskCannotBeShadowedByRootGroup(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("XDG_STATE_HOME", filepath.Join(t.TempDir(), "state"))
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(t.TempDir(), "cache"))
+	platform := runtime.GOOS + "/" + runtime.GOARCH
+	const root = `version: 1
+imports: {tools: ./tools.yaml}
+tasks:
+  lint: {image: scratch}
+  run: {uses: tools/verify}
+`
+	writeCIFile(t, "tools.yaml", `version: 1
+imports: {leaf: ./leaf.yaml}
+tasks:
+  verify: {uses: leaf/check, needs: [gate]}
+  gate:
+    host: {tools: [/bin/sh]}
+    platform: `+platform+`
+    steps: [{run: [/bin/sh, -c, 'echo imported-gate']}]
+`)
+	writeCIFile(t, "leaf.yaml", `version: 1
+tasks:
+  check:
+    host: {tools: [/bin/sh]}
+    platform: `+platform+`
+    steps: [{run: [/bin/sh, -c, 'echo nested-check']}]
+`)
+	const gate = "run--tools--gate"
+	writeCIFile(t, "stoke.yaml", root+"groups: {"+gate+": [lint]}\n")
+	for _, args := range [][]string{
+		{"run", "--allow-host", "run"},
+		{"run", "--ci", "--allow-host", gate},
+		{"ci", "generate", "github"},
+	} {
+		code, out, stderr := invokeCI(args)
+		const want = `task group "` + gate + `" conflicts with an expanded task of the same name`
+		if code != 1 || out != "" || !strings.Contains(stderr, want) || strings.Contains(stderr, "imported-gate") {
+			t.Fatalf("%v: exit=%d stdout=%q stderr=%q", args, code, out, stderr)
+		}
+	}
+	if _, err := os.Stat(".stoke"); !os.IsNotExist(err) {
+		t.Fatalf("rejected workflow created CI files: %v", err)
+	}
+
+	writeCIFile(t, "stoke.yaml", root+"groups: {checks: [run]}\n")
+	for _, args := range [][]string{
+		{"run", "--allow-host", "checks"},
+		{"run", "--ci", "--allow-host", gate},
+	} {
+		code, _, stderr := invokeCI(args)
+		if code != 0 || !strings.Contains("\n"+stderr, "\n["+gate+"] imported-gate\n") {
+			t.Fatalf("%v did not run the imported gate: exit=%d stderr=%q", args, code, stderr)
+		}
+	}
+	runGenerationOwnership(t, 0, "", "github")
+	body := strings.TrimSpace(string(readCIFile(t, stageAction(gate))))
+	if !strings.HasSuffix(body, "\n        stoke run --ci \"$@\" "+gate) {
+		t.Fatalf("generated action does not execute the imported gate: %s", body)
+	}
+}
 
 func TestPublishRejectsLocalImportsBeforeRegistryAccess(t *testing.T) {
 	var requests atomic.Int32

@@ -17,6 +17,14 @@ variant under `.stoke/ci/github/`. Commit the generated directory, including
 its file checksums. Keep your handwritten workflow in `.github/workflows/`.
 The caller owns checkout, runners, credentials, permissions and success gates.
 
+Actions that execute multiple tasks use `.stoke/ci/github/co-located/` and a
+directory derived from their task set. Use the directory printed by generation
+in the caller's `uses` step. When upgrading a co-located action generated at a
+single-task path, update the caller and remove the superseded action and checksum
+together. Generation can adopt a legacy checksum when the rendered bytes match.
+For a changed legacy export, review its callers before removing the old files
+and regenerating.
+
 The publish example under `examples/ci/flat/` uses authored tasks
 `build`, `test` and `publish`. Generate its release stage with
 `stoke ci generate --co-locate publish` (use the same option with `--check`).
@@ -78,7 +86,9 @@ sh '''
 '''
 ```
 
-`.Job`, `.Group` and `.Plan` expose the resolved selections.
+`.Job`, `.Group` and `.Plan` expose the resolved selections. Use
+`{{.StagePath}}` in the output header when split and co-located stages can coexist.
+Generation rejects an output path already owned by a different task set.
 `.Command` provides a shell invocation of `stoke run --ci`. An OCI
 template is an OCI image manifest with an empty JSON config, artifact type
 `application/vnd.strio.stoke.ci-template.v1` and one template layer of type

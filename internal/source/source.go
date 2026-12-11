@@ -303,6 +303,11 @@ func (l Loader) Load(ctx context.Context, location string) (_ *Result, retErr er
 	if err = expanded.Validate(); err != nil {
 		return nil, err
 	}
+	for _, name := range sortedKeys(root.workflow.Groups) {
+		if _, exists := expanded.Tasks[name]; exists {
+			return nil, fmt.Errorf("task group %q conflicts with an expanded task of the same name", name)
+		}
+	}
 	result.Workflow, result.RootWorkflow, result.Targets = expanded, root.workflow, targets
 	result.ContextDir, result.Reference = contextDir, document.Reference
 	return result, nil

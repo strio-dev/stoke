@@ -22,4 +22,4 @@ jobs:
     needs: release_policy
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      - uses: ./.stoke/ci/github/build
+      - uses: ./.stoke/ci/github/co-located/e58ff26e1b8d97d4ebb66cadb44ca2df001518507548380cd9d0d37f2c400429

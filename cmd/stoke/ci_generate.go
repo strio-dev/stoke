@@ -62,7 +62,7 @@ func generateStages(ctx context.Context, out io.Writer, plan *ci.Plan, selector,
 	if err != nil {
 		return err
 	}
-	scope, err := stageGenerationScope(plan.Config.Workflow, selector, templateFile)
+	scope, err := stageGenerationScope(plan.Config.Workflow, selector, templateFile, plan.Config.CoLocate...)
 	if err != nil {
 		return err
 	}

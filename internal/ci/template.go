@@ -44,15 +44,17 @@ func BuiltinTemplates() []string {
 }
 
 type StageFile struct {
-	Path string
-	Data []byte
+	Path      string
+	Data      []byte
+	Execution string
 }
 
 type stageTemplateData struct {
-	Plan    *Plan
-	Group   Group
-	Job     Job
-	Command string
+	Plan      *Plan
+	Group     Group
+	Job       Job
+	Command   string
+	StagePath string
 }
 
 // RenderStages gives both path and body the same provider-neutral view.
@@ -93,7 +95,13 @@ func RenderStages(plan *Plan, selection string, source []byte) ([]StageFile, err
 			if selection != "" && selection != job.ID && !slices.Contains(group.Members, selection) {
 				continue
 			}
-			data := stageTemplateData{Plan: plan, Group: group, Job: job, Command: stageCommand(plan, job)}
+			sum := sha256.Sum256([]byte(strings.Join(sortedUnique(job.Execute), "\x00")))
+			execution := hex.EncodeToString(sum[:])
+			stagePath := job.ID
+			if len(job.Execute) > 1 {
+				stagePath = "co-located/" + execution
+			}
+			data := stageTemplateData{Plan: plan, Group: group, Job: job, Command: stageCommand(plan, job), StagePath: stagePath}
 			var renderedPath bytes.Buffer
 			if err := pathTemplate.Execute(&renderedPath, data); err != nil {
 				return nil, fmt.Errorf("CI template output for %s: %w", job.ID, err)
@@ -116,7 +124,7 @@ func RenderStages(plan *Plan, selection string, source []byte) ([]StageFile, err
 			if len(bytes.TrimSpace(rendered.Bytes())) == 0 {
 				return nil, fmt.Errorf("CI template produces empty stage %q", job.ID)
 			}
-			files = append(files, StageFile{Path: StageDirectory + "/" + name, Data: rendered.Bytes()})
+			files = append(files, StageFile{Path: StageDirectory + "/" + name, Data: rendered.Bytes(), Execution: execution})
 		}
 	}
 	for name := range paths {

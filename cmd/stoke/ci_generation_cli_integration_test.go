@@ -129,6 +129,83 @@ tasks:
 	_ = readCIFile(t, stageAction("publish"))
 }
 
+const coLocatedGenerationWorkflow = `version: 1
+ci-template: github
+tasks:
+  build: {image: scratch}
+  test: {from: build, cache: false}
+  publish:
+    needs: [test]
+    publish: {from: build, destinations: ['registry.invalid/demo:verified']}
+`
+
+func TestCIGenerationKeepsCoLocatedAndSingleActionsDistinct(t *testing.T) {
+	single := []string{"github", "build"}
+	full := []string{"github", "--co-locate", "publish"}
+	for _, fullFirst := range []bool{true, false} {
+		t.Run(fmt.Sprintf("full-first=%t", fullFirst), func(t *testing.T) {
+			t.Chdir(t.TempDir())
+			writeCIFile(t, "stoke.yaml", coLocatedGenerationWorkflow)
+			order := [][]string{single, full}
+			if fullFirst {
+				order[0], order[1] = order[1], order[0]
+			}
+			paths := make([]string, len(order))
+			for i, args := range order {
+				code, out, stderr := invokeCI(append([]string{"ci", "generate"}, args...))
+				if code != 0 {
+					t.Fatalf("generate %v: %s", args, stderr)
+				}
+				paths[i] = strings.TrimSpace(out)
+			}
+			build, release := paths[0], paths[1]
+			if fullFirst {
+				build, release = release, build
+			}
+			if build != stageAction("build") || !strings.HasPrefix(release, ".stoke/ci/github/co-located/") {
+				t.Fatalf("unexpected stage paths: build=%q release=%q", build, release)
+			}
+			for path, command := range map[string]string{build: "stoke run --ci build", release: "stoke run --ci build test publish"} {
+				if body := strings.TrimSpace(string(readCIFile(t, path))); !strings.HasSuffix(body, "\n        "+command) {
+					t.Fatalf("%s does not run %q: %s", path, command, body)
+				}
+			}
+			for _, args := range order {
+				runGenerationOwnership(t, 0, "", append(args, "--check")...)
+			}
+		})
+	}
+}
+
+func TestCIGenerationRejectsSharedPathForDifferentTaskSets(t *testing.T) {
+	t.Chdir(t.TempDir())
+	writeCIFile(t, "stoke.yaml", coLocatedGenerationWorkflow)
+	writeCIFile(t, "stage.tmpl", "---\noutput: '{{.Job.ID}}.sh'\n---\n{{.Command}}\n")
+	runGenerationOwnership(t, 0, "", "--template-file", "stage.tmpl", "--co-locate", "publish")
+	path := ".stoke/ci/build.sh"
+	checksum := stageChecksumPath(path)
+	before := readCIFile(t, path)
+	owner := readCIFile(t, checksum)
+	runGenerationOwnership(t, 1, "belongs to a different task set", "build", "--template-file", "stage.tmpl")
+	if !bytes.Equal(before, readCIFile(t, path)) || !bytes.Equal(owner, readCIFile(t, checksum)) {
+		t.Fatal("conflicting generation changed the existing stage or checksum")
+	}
+
+	// Legacy sidecars recorded the body and its origin without the task set.
+	scope := generationTestScope(t, "stoke.yaml", "stage.tmpl")
+	legacy := fmt.Sprintf(`{"version":1,"current":{"sha256":%q,"scope":%q}}`, stageDigest(before), scope)
+	writeCIFile(t, checksum, legacy)
+	runGenerationOwnership(t, 1, "cannot verify the task set of legacy generated stage", "build", "--template-file", "stage.tmpl")
+	if !bytes.Equal(before, readCIFile(t, path)) || string(readCIFile(t, checksum)) != legacy {
+		t.Fatal("conflicting generation changed the legacy stage or checksum")
+	}
+	runGenerationOwnership(t, 0, "", "--template-file", "stage.tmpl", "--co-locate", "publish")
+	adopted, valid := parseStageOwnership(readCIFile(t, checksum))
+	if !valid || adopted.Current.Execution == "" || !bytes.Equal(before, readCIFile(t, path)) {
+		t.Fatal("identical generation failed to bind the legacy stage to its task set")
+	}
+}
+
 func runGenerationOwnership(t *testing.T, wantCode int, wantDiagnostic string, args ...string) string {
 	t.Helper()
 	code, out, stderr := invokeCI(append([]string{"ci", "generate"}, args...))

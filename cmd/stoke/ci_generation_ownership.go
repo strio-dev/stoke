@@ -15,10 +15,9 @@ import (
 
 const stageChecksumDirectory = ci.StageDirectory + "/.checksums"
 
-// Origin is the workflow path and logical template source, not the rendered
-// outputs, template contents or current selection. Partial runs can therefore
-// contribute outputs to the same origin without making sibling stages stale.
-func stageGenerationScope(workflow, selector, templateFile string) (string, error) {
+// Drift checks are scoped to the workflow, template source and normalized
+// co-location configuration. Task selectors can contribute to the same scope.
+func stageGenerationScope(workflow, selector, templateFile string, coLocate ...string) (string, error) {
 	source := "selector:" + selector
 	if templateFile != "" {
 		if filepath.IsAbs(templateFile) {
@@ -33,7 +32,11 @@ func stageGenerationScope(workflow, selector, templateFile string) (string, erro
 		}
 		source = "file:" + filepath.ToSlash(filepath.Clean(templateFile))
 	}
-	return stageDigest([]byte(filepath.ToSlash(filepath.Clean(workflow)) + "\x00" + source)), nil
+	origin := filepath.ToSlash(filepath.Clean(workflow)) + "\x00" + source
+	if len(coLocate) != 0 {
+		origin += "\x00" + strings.Join(coLocate, "\x00")
+	}
+	return stageDigest([]byte(origin)), nil
 }
 
 func stageChecksumPath(body string) string {
@@ -53,8 +56,14 @@ func validStageDigest(value string) bool {
 }
 
 type stageStamp struct {
-	Hash  string `json:"sha256"`
-	Scope string `json:"scope"`
+	Hash      string `json:"sha256"`
+	Scope     string `json:"scope"`
+	Execution string `json:"execution,omitempty"`
+}
+
+func (s stageStamp) valid() bool {
+	return s == (stageStamp{}) || validStageDigest(s.Hash) && validStageDigest(s.Scope) &&
+		(s.Execution == "" || validStageDigest(s.Execution))
 }
 
 type stageOwnership struct {
@@ -69,11 +78,7 @@ func parseStageOwnership(data []byte) (stageOwnership, bool) {
 		(owner.Current == (stageStamp{}) && owner.Pending == (stageStamp{})) {
 		return stageOwnership{}, false
 	}
-	validCurrent := owner.Current == (stageStamp{}) || (validStageDigest(owner.Current.Hash) &&
-		validStageDigest(owner.Current.Scope))
-	validPending := owner.Pending == (stageStamp{}) || (validStageDigest(owner.Pending.Hash) &&
-		validStageDigest(owner.Pending.Scope))
-	return owner, validCurrent && validPending
+	return owner, owner.Current.valid() && owner.Pending.valid()
 }
 
 func (o stageOwnership) match(body []byte) stageStamp {
@@ -131,8 +136,20 @@ func prepareStageUpdate(stage ci.StageFile, scope string, check bool) (stageUpda
 		}
 	}
 
-	next := stageStamp{Hash: stageDigest(stage.Data), Scope: scope}
+	next := stageStamp{Hash: stageDigest(stage.Data), Scope: scope, Execution: stage.Execution}
 	replaceBody := previous.Hash != next.Hash
+	for _, stamp := range []stageStamp{owner.Current, owner.Pending} {
+		if stamp == (stageStamp{}) || stamp.Execution == next.Execution {
+			continue
+		}
+		if stamp.Execution == "" {
+			if !replaceBody {
+				continue
+			}
+			return stageUpdate{}, fmt.Errorf("cannot verify the task set of legacy generated stage %s; review its callers and remove the old stage and checksum before regenerating", path)
+		}
+		return stageUpdate{}, fmt.Errorf("generated stage %s belongs to a different task set; choose a distinct template output path", path)
+	}
 	if check {
 		if replaceBody || owner.Pending != (stageStamp{}) {
 			return stageUpdate{}, fmt.Errorf("generated stage is missing or stale: %s; regenerate and review", path)
@@ -141,8 +158,8 @@ func prepareStageUpdate(stage ci.StageFile, scope string, check bool) (stageUpda
 	}
 	if !replaceBody {
 		// Identical bytes do not move ownership to a different origin.
-		next = previous
-		if owner.Pending == (stageStamp{}) {
+		next.Scope = previous.Scope
+		if next == previous && owner.Pending == (stageStamp{}) {
 			return stageUpdate{}, nil
 		}
 	}
