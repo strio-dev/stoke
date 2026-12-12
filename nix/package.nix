@@ -25,7 +25,7 @@
       ../LICENSE
     ];
   };
-  vendorHash = "sha256-FtD3RFSQpqD0yNpZtqms7fM6S7zGfFP3Hh5KJtlflmE=";
+  vendorHash = "sha256-GPH/goCl4KPIgjNhGe7YTAg9YYNmETYuVd+LbNTjjEg=";
   subPackages = [ "cmd/stoke" ];
   env.CGO_ENABLED = "0";
   nativeBuildInputs = [ makeWrapper ];

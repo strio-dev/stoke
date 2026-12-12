@@ -27,13 +27,13 @@ A cache miss for one of these CI prerequisites fails the run instead of
 re-executing the prerequisite.
 
 Select a Coopr executable that matches the SDK revision used to build Stoke.
-This checkout selects `488122defee3314d0cf437385f5e29d2636346e1` in `go.mod`.
+This checkout selects `f4dfd0aa0d1f2aa67cc3477c2aead7909d0d03a5` in `go.mod`.
 For development and qualification, build it with Nix and select its absolute
 executable path.
 
 ```sh
 nix build --no-update-lock-file \
-  github:strio-dev/coopr/488122defee3314d0cf437385f5e29d2636346e1#coopr \
+  github:strio-dev/coopr/f4dfd0aa0d1f2aa67cc3477c2aead7909d0d03a5#coopr \
   --out-link result-coopr
 export STOKE_COOPR_BINARY="$PWD/result-coopr/bin/coopr"
 ```

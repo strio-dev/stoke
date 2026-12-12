@@ -326,7 +326,7 @@ jobs:
         shell: bash
         run: |
           nix build --no-update-lock-file --max-jobs 1 --cores 2 \
-            github:strio-dev/coopr/488122defee3314d0cf437385f5e29d2636346e1#coopr \
+            github:strio-dev/coopr/f4dfd0aa0d1f2aa67cc3477c2aead7909d0d03a5#coopr \
             --out-link "$RUNNER_TEMP/coopr-package"
           "$RUNNER_TEMP/coopr-package/bin/coopr" --version
       - name: Build and verify the standalone Stoke archive from this commit

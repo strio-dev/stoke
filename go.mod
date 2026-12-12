@@ -10,8 +10,8 @@ require (
 	github.com/opencontainers/image-spec v1.1.1
 	github.com/oras-project/oras-go/v3 v3.0.0
 	github.com/package-url/packageurl-go v0.1.7
-	github.com/strio-dev/bale v0.1.4-0.20261209201340-62825db90da7
-	github.com/strio-dev/coopr v0.0.0-20261209202417-488122defee3
+	github.com/strio-dev/bale v0.1.4-0.20261212001658-714f3362c9f0
+	github.com/strio-dev/coopr v0.0.0-20261212004541-f4dfd0aa0d1f
 	go.podman.io/common v0.69.2
 	go.podman.io/image/v5 v5.42.0
 	go.yaml.in/yaml/v3 v3.0.6

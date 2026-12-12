@@ -131,10 +131,10 @@ github.com/stretchr/testify v1.6.1/go.mod h1:6Fq8oRcR53rry900zMqJjRRixrwX3KX962/
 github.com/stretchr/testify v1.7.0/go.mod h1:6Fq8oRcR53rry900zMqJjRRixrwX3KX962/h/Wwjteg=
 github.com/stretchr/testify v1.12.1 h1:EuwCh5fleGS7H32xRwO3wRGT7DxrDhLAT6FF8MpWDWE=
 github.com/stretchr/testify v1.12.1/go.mod h1:MDEgiDPPsNp5cuIrHPPCyornHKgEVbtFUmoNlxoYthg=
-github.com/strio-dev/bale v0.1.4-0.20261209201340-62825db90da7 h1:qPmj0nRoCUpc6Cgw67FFIL5xNKiBzq0TBLizDuvx33c=
-github.com/strio-dev/bale v0.1.4-0.20261209201340-62825db90da7/go.mod h1:6kz8w4UVLeNxxpLyEP/yvxNhYY/AcQCzdsU10uURbKo=
-github.com/strio-dev/coopr v0.0.0-20261209202417-488122defee3 h1:urSx0fBfHH259a2+mOsJQ3tGTaqmAVFRHlmTlRvl0g8=
-github.com/strio-dev/coopr v0.0.0-20261209202417-488122defee3/go.mod h1:Tx0YpDjMZmA49ya2R8jzxjimR6wOZoanqMAebkk5TI4=
+github.com/strio-dev/bale v0.1.4-0.20261212001658-714f3362c9f0 h1:b0IIcTZcB9c0A3tXNFIX/V72j3yUnxjKxrqi+Z2F3gE=
+github.com/strio-dev/bale v0.1.4-0.20261212001658-714f3362c9f0/go.mod h1:6kz8w4UVLeNxxpLyEP/yvxNhYY/AcQCzdsU10uURbKo=
+github.com/strio-dev/coopr v0.0.0-20261212004541-f4dfd0aa0d1f h1:qrhsASdALr7FWjX9swTa5U2gst0jmAnc2zXP6zp+Exg=
+github.com/strio-dev/coopr v0.0.0-20261212004541-f4dfd0aa0d1f/go.mod h1:5cgwionVUCBywziucyuaHR5lQIWf+sFEFlDYWh+NRw8=
 github.com/ulikunitz/xz v0.5.17 h1:flR0y/x1hgM8EGV1AW3Xll6T413G0glV8UfBwR617V4=
 github.com/ulikunitz/xz v0.5.17/go.mod h1:H9Rt/W6/Qj27PGauhQc6nfCDy7vHpzsOThBSaYDoEhw=
 github.com/valyala/bytebufferpool v1.0.0 h1:GqA5TC/0021Y/b9FG4Oi9Mr3q7XYx6KllzawFIhcdPw=
